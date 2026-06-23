@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeepSeek Web Search — API Key</title>
+  <style>
+    /* === Reset & Base === */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 340px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
+      color: #1a1a2e;
+      background: #f8f9fc;
+      padding: 20px;
+    }
+
+    /* === Header === */
+    .header {
+      margin-bottom: 18px;
+    }
+
+    .header-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #4c6ef5;
+    }
+
+    .header-subtitle {
+      font-size: 12px;
+      color: #868e96;
+      margin-top: 4px;
+    }
+
+    /* === Status Badge === */
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .status-row--loading {
+      background: #f1f3f5;
+      color: #868e96;
+    }
+
+    .status-row--configured {
+      background: #e6fcf5;
+      color: #087f5b;
+    }
+
+    .status-row--unconfigured {
+      background: #fff3bf;
+      color: #e67700;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .status-dot--loading {
+      background: #adb5bd;
+    }
+
+    .status-dot--configured {
+      background: #20c997;
+    }
+
+    .status-dot--unconfigured {
+      background: #fab005;
+    }
+
+    /* === Form === */
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #495057;
+      margin-bottom: 6px;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 13px;
+      border: 1.5px solid #dee2e6;
+      border-radius: 8px;
+      background: #fff;
+      color: #212529;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .form-input:focus {
+      border-color: #4c6ef5;
+      box-shadow: 0 0 0 3px rgba(76, 110, 245, 0.12);
+    }
+
+    .form-input::placeholder {
+      color: #adb5bd;
+    }
+
+    .form-hint {
+      font-size: 11px;
+      color: #868e96;
+      margin-top: 4px;
+    }
+
+    .form-hint--key {
+      font-family: "SF Mono", "Fira Code", "Cascadia Code", monospace;
+      font-size: 12px;
+      color: #495057;
+    }
+
+    /* === Buttons === */
+    .button-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 10px 0;
+      font-size: 13px;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+      text-align: center;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn--save {
+      background: #4c6ef5;
+      color: #fff;
+    }
+
+    .btn--save:hover:not(:disabled) {
+      background: #3b5de7;
+    }
+
+    .btn--clear {
+      background: #f1f3f5;
+      color: #495057;
+    }
+
+    .btn--clear:hover:not(:disabled) {
+      background: #e9ecef;
+    }
+
+    /* === Footer Link === */
+    .footer {
+      text-align: center;
+      padding-top: 12px;
+      border-top: 1px solid #e9ecef;
+    }
+
+    .footer-link {
+      font-size: 12px;
+      color: #4c6ef5;
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .footer-link:hover {
+      text-decoration: underline;
+    }
+
+    .footer-link-icon {
+      display: inline-block;
+      margin-left: 2px;
+      font-size: 10px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <div class="header">
+    <div class="header-title">🔍 DeepSeek Web Search</div>
+    <div class="header-subtitle">Exa API 密钥配置</div>
+  </div>
+
+  <!-- Status -->
+  <div id="statusRow" class="status-row status-row--loading">
+    <span id="statusDot" class="status-dot status-dot--loading"></span>
+    <span id="statusText">加载中...</span>
+  </div>
+
+  <!-- Key Display (masked, shown when configured) -->
+  <div id="keyDisplay" style="display:none;">
+    <div class="form-group">
+      <label class="form-label">当前密钥</label>
+      <span id="keyMasked" class="form-hint form-hint--key"></span>
+    </div>
+  </div>
+
+  <!-- Input Form -->
+  <div id="inputForm">
+    <div class="form-group">
+      <label class="form-label" for="apiKeyInput">Exa API Key</label>
+      <input
+        type="password"
+        id="apiKeyInput"
+        class="form-input"
+        placeholder="输入你的 Exa API Key..."
+        autocomplete="off"
+      />
+      <div class="form-hint">密钥通过 chrome.storage.sync 安全存储</div>
+    </div>
+  </div>
+
+  <!-- Button Row -->
+  <div class="button-row">
+    <button id="saveBtn" class="btn btn--save" disabled>保存</button>
+    <button id="clearBtn" class="btn btn--clear" disabled>清除</button>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <a
+      id="exaLink"
+      class="footer-link"
+      href="https://exa.ai"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      获取 Exa API Key
+      <span class="footer-link-icon">↗</span>
+    </a>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

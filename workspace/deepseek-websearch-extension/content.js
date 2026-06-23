@@ -24,6 +24,9 @@ var observer = null;
 /** @type {ReturnType<typeof setTimeout> | null} */
 var reinsertTimer = null;
 
+/** @type {boolean} Tracks whether an Exa API key is configured in chrome.storage.sync. */
+var hasApiKey = false;
+
 // === SVG Icon ===
 
 /** Globe/search icon SVG string for the Web Search button. */
@@ -148,7 +151,11 @@ function removeButton() {
 // === Button State ===
 
 /**
- * Toggle the button's aria-disabled attribute based on whether the textarea has content.
+ * Toggle the button's aria-disabled attribute based on:
+ * 1. Whether an Exa API key is configured (checked via chrome.storage.sync)
+ * 2. Whether the textarea has content
+ *
+ * The button is only enabled when BOTH conditions are met.
  * Uses event delegation so it works even after React re-renders replace DOM elements.
  */
 function updateButtonState() {
@@ -158,8 +165,75 @@ function updateButtonState() {
 
   var textarea = findTextarea();
   var hasContent = !!(textarea && textarea.value.trim().length > 0);
-  webSearchButton.setAttribute('aria-disabled', hasContent ? 'false' : 'true');
+  var enabled = hasContent && hasApiKey;
+
+  webSearchButton.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+
+  // Update tooltip based on the reason the button is disabled
+  if (!hasApiKey) {
+    webSearchButton.setAttribute('title', '请先在扩展弹出窗口中配置 Exa API Key');
+  } else {
+    webSearchButton.setAttribute('title', 'Web 搜索 — 通过 Exa API 搜索网络');
+  }
 }
+
+// === API Key Status ===
+
+/**
+ * Check whether an Exa API key is configured in chrome.storage.sync.
+ * Updates the hasApiKey flag and refreshes the button state.
+ */
+function checkApiKeyStatus() {
+  chrome.storage.sync.get(
+    /** @type {string[]} */ ['exaApiKey'],
+    /**
+     * @param {{ [key: string]: string | undefined }} items
+     */
+    function (items) {
+      if (chrome.runtime.lastError) {
+        // Read failed — keep current state (safe default: button stays disabled)
+        return;
+      }
+
+      var key = items['exaApiKey'];
+      var wasConfigured = hasApiKey;
+
+      hasApiKey = !!(key && typeof key === 'string' && key.trim() !== '');
+
+      // Only update the button if the state changed, to avoid unnecessary DOM writes
+      if (hasApiKey !== wasConfigured) {
+        updateButtonState();
+      }
+    }
+  );
+}
+
+/**
+ * Listen for API key changes from the extension popup.
+ * When the user saves or clears the key in the popup, chrome.storage.sync
+ * fires this event, allowing the content script to react immediately.
+ */
+chrome.storage.onChanged.addListener(
+  /**
+   * @param {Record<string, chrome.storage.StorageChange>} changes
+   * @param {string} areaName
+   */
+  function (changes, areaName) {
+    if (areaName !== 'sync') {
+      return;
+    }
+
+    if (!changes['exaApiKey']) {
+      return;
+    }
+
+    var change = changes['exaApiKey'];
+    var newValue = change.newValue;
+
+    hasApiKey = !!(newValue && typeof newValue === 'string' && newValue.trim() !== '');
+    updateButtonState();
+  }
+);
 
 // === SPA Navigation Handling ===
 
@@ -230,6 +304,7 @@ function init() {
   injectButton();
   setupObserver();
   document.body.addEventListener('input', onTextareaInput);
+  checkApiKeyStatus();
 }
 
 // === Bootstrap ===

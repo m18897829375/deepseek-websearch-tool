@@ -14,7 +14,8 @@
   },
   "include": [
     "*.js",
-    "background/*.js"
+    "background/*.js",
+    "popup/*.js"
   ],
   "exclude": [
     "node_modules"
