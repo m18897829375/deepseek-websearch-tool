@@ -10,6 +10,9 @@
   "host_permissions": [
     "https://chat.deepseek.com/*"
   ],
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
   "content_scripts": [
     {
       "matches": [

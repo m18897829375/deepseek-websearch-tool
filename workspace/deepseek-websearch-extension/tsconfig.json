@@ -13,7 +13,8 @@
     "skipLibCheck": true
   },
   "include": [
-    "*.js"
+    "*.js",
+    "background/*.js"
   ],
   "exclude": [
     "node_modules"
