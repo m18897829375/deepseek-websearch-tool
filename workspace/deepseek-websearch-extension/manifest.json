@@ -23,6 +23,7 @@
         "https://chat.deepseek.com/*"
       ],
       "js": [
+        "utils/search-format.js",
         "content.js"
       ],
       "run_at": "document_idle"

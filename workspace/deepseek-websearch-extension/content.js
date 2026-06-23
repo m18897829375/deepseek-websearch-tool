@@ -177,6 +177,108 @@ function updateButtonState() {
   }
 }
 
+// === Text Injection ===
+
+/**
+ * Replace the textarea content with formatted text and trigger
+ * React's synthetic input event so the DeepSeek SPA recognizes
+ * the content change.
+ *
+ * Uses the native HTMLTextAreaElement value setter (bypassing React's
+ * override) followed by a bubbling input event. Without the native
+ * setter call, React's event system won't update its internal state.
+ *
+ * @param {string} text — the formatted text to inject
+ */
+function injectFormattedText(text) {
+  var textarea = findTextarea();
+  if (!textarea) {
+    return;
+  }
+
+  // Use the native value setter to bypass React's synthetic override.
+  // This ensures React's internal fiber state picks up the change
+  // when the subsequent input event fires.
+  var descriptor = Object.getOwnPropertyDescriptor(
+    window.HTMLTextAreaElement.prototype,
+    'value'
+  );
+  if (descriptor && descriptor.set) {
+    descriptor.set.call(textarea, text);
+  } else {
+    // Fallback: direct assignment (may not trigger React re-render)
+    textarea.value = text;
+  }
+
+  // Dispatch a bubbling input event so React's synthetic event system
+  // updates its internal state. The React event listener on the textarea
+  // (or its ancestor) will pick this up.
+  var inputEvent = new Event('input', {
+    bubbles: true,
+    cancelable: true,
+  });
+  textarea.dispatchEvent(inputEvent);
+}
+
+// === Search Handler ===
+
+/**
+ * Handle a Web Search button click.
+ *
+ * 1. Reads the current textarea content as the search query
+ * 2. Sends SEARCH_REQUEST to the background service worker
+ * 3. On success: formats results via formatSearchResults() and
+ *    injects them into the textarea via injectFormattedText()
+ * 4. On error: silently returns (error UI feedback is US-005 scope)
+ *
+ * Guards against: empty textarea, missing API key (button should
+ * already be disabled in these cases, but double-check).
+ */
+function handleWebSearch() {
+  var textarea = findTextarea();
+  if (!textarea) {
+    return;
+  }
+
+  var query = textarea.value.trim();
+  if (!query) {
+    // Empty textarea — button should already be disabled
+    return;
+  }
+
+  if (!hasApiKey) {
+    // No API key — button should already be disabled with tooltip
+    return;
+  }
+
+  chrome.runtime.sendMessage(
+    { action: 'SEARCH_REQUEST', query: query },
+    /**
+     * @param {{ results?: Array<{ title: string, url: string, text: string }>, error?: string }} response
+     */
+    function (response) {
+      // chrome.runtime.lastError means the background worker is unavailable
+      if (chrome.runtime.lastError) {
+        return;
+      }
+
+      if (!response) {
+        return;
+      }
+
+      if (response.error) {
+        // Error feedback is US-005 scope — silently return
+        return;
+      }
+
+      if (response.results) {
+        var formattedText = formatSearchResults(response.results, query);
+        injectFormattedText(formattedText);
+      }
+    }
+  );
+}
+
 // === API Key Status ===
 
 /**
@@ -293,6 +395,31 @@ function onTextareaInput(event) {
   }
 }
 
+/**
+ * Listen for Web Search button clicks via event delegation.
+ * When the injected button (or its child elements) is clicked,
+ * initiate the search flow.
+ *
+ * @param {Event} event
+ */
+function onButtonClick(event) {
+  var target = /** @type {HTMLElement} */ (event.target);
+
+  // Walk up from the clicked element to find the button
+  // (the click may land on the SVG or span child inside the button)
+  var btn = target.closest('.ds-toggle-button[aria-label="Web 搜索"]');
+  if (!btn) {
+    return;
+  }
+
+  // Guard: don't act on disabled buttons
+  if (btn.getAttribute('aria-disabled') === 'true') {
+    return;
+  }
+
+  handleWebSearch();
+}
+
 // === Initialization ===
 
 /**
@@ -304,6 +431,7 @@ function init() {
   injectButton();
   setupObserver();
   document.body.addEventListener('input', onTextareaInput);
+  document.body.addEventListener('click', onButtonClick);
   checkApiKeyStatus();
 }
 

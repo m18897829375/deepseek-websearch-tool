@@ -1,0 +1,50 @@
+# DeepSeek Web Search Extension — Progress Log
+
+## Codebase Patterns
+
+- **Language:** Vanilla JavaScript (ES2020), no framework
+- **Runtime:** Chrome Extension Manifest V3
+- **DOM Selectors (from OpenCLI clis/deepseek/utils.js):**
+  - TEXTAREA_SELECTOR: 'textarea[placeholder*="DeepSeek"]'
+  - Model radios: div[role="radio"] (0=Instant, 1=Expert, 2=Vision)
+  - Feature toggles: .ds-toggle-button (DeepThink, Search)
+- **SPA resilience:** Event delegation on document.body for input events; MutationObserver on document.body with debounced re-injection after DOM mutations
+- **Typecheck:** npx tsc --noEmit (tsconfig.json with allowJs + checkJs)
+- **Commit format:** feat: [STORY_ID] - Story Title
+
+---
+
+## 2026-06-24 01:53 UTC - US-001
+- **What was implemented:**
+  - manifest.json: MV3 Chrome extension with storage + activeTab permissions, host_permissions for chat.deepseek.com
+  - content.js: Expert mode detection via div[role="radio"] aria-checked, .ds-toggle-button Web Search button injection, MutationObserver for SPA navigation, disabled state when textarea empty
+  - tsconfig.json + package.json: TypeScript typechecking infrastructure
+- **Files changed:**
+  - workspace/deepseek-websearch-extension/manifest.json (new)
+  - workspace/deepseek-websearch-extension/content.js (new)
+  - workspace/deepseek-websearch-extension/tsconfig.json (new)
+  - workspace/deepseek-websearch-extension/package.json (new)
+- **Learnings for future iterations:**
+  - DeepSeek uses CSS modules with hashed class names — only role/aria attributes and specific selectors (textarea[placeholder*="DeepSeek"], .ds-toggle-button) are stable
+  - Event delegation on document.body is more robust than direct listeners for React-rendered elements
+  - `element.isConnected` is the preferred check for DOM presence after SPA navigation
+  - Initial page load timing: content script runs at document_idle, but DeepSeek SPA may need additional time to render — MutationObserver handles re-injection for navigations
+---
+
+## 2026-06-24 11:30 UTC - US-004
+- **What was implemented:**
+  - utils/search-format.js: Pure formatting function (formatSearchResults) converting Exa API results to DeepSeek native search format. Produces search result count header, numbered per-result blocks (title/URL/snippet), blank line separator, and original user query at end. Handles zero results gracefully with "No search results found for <query>".
+  - content.js: Added injectFormattedText() (native value setter + React input event), handleWebSearch() (SEARCH_REQUEST via chrome.runtime.sendMessage -> format -> inject), onButtonClick() (event delegation on document.body for .ds-toggle-button[aria-label="Web 搜索"])
+  - manifest.json: Added utils/search-format.js to content_scripts (loaded before content.js)
+  - tsconfig.json: Added utils/*.js to typecheck include
+- **Files changed:**
+  - workspace/deepseek-websearch-extension/utils/search-format.js (new)
+  - workspace/deepseek-websearch-extension/content.js (modified)
+  - workspace/deepseek-websearch-extension/manifest.json (modified)
+  - workspace/deepseek-websearch-extension/tsconfig.json (modified)
+- **Learnings for future iterations:**
+  - React SPA text injection requires BOTH the native HTMLTextAreaElement value setter (bypasses React's synthetic override) AND a bubbling input event for React's fiber state to update
+  - TypeScript's Object.getOwnPropertyDescriptor returns PropertyDescriptor | undefined — access .set directly on the descriptor rather than casting the whole result
+  - element.closest(selector) is the cleanest way to handle event delegation with nested children (SVG, span inside button)
+  - Exa API returns { results: Array<{title, url, text}> } — text field may contain multi-line snippets; split and indent each line for readability
+---

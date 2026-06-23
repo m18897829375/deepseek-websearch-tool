@@ -15,7 +15,8 @@
   "include": [
     "*.js",
     "background/*.js",
-    "popup/*.js"
+    "popup/*.js",
+    "utils/*.js"
   ],
   "exclude": [
     "node_modules"
