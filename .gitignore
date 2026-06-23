@@ -1,8 +1,14 @@
-# 依赖目录
+﻿# 依赖目录
 node_modules/
+
+# Ralph 状态文件
+.ralph/
 
 # 工作区
 workspace/
+
+# 子项目（只读，独立 git repos）
+subprojects/
 
 # PRD文档（可选，按需提交）
 # prds/
