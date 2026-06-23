@@ -27,10 +27,62 @@ var reinsertTimer = null;
 /** @type {boolean} Tracks whether an Exa API key is configured in chrome.storage.sync. */
 var hasApiKey = false;
 
+/**
+ * Current button state for the 4-state machine:
+ * idle → loading → success (back to idle) or error (auto-revert after 3s).
+ * @type {'idle' | 'loading' | 'error'}
+ */
+var buttonState = 'idle';
+
+/** @type {ReturnType<typeof setTimeout> | null} Timer handle for error state auto-revert. */
+var errorRevertTimer = null;
+
 // === SVG Icon ===
 
 /** Globe/search icon SVG string for the Web Search button. */
 var WEB_SEARCH_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M2 8H14" stroke="currentColor" stroke-width="1.5"/><path d="M8 2C9.5 4 10 6 10 8C10 10 9.5 12 8 14C6.5 12 6 10 6 8C6 6 6.5 4 8 2Z" stroke="currentColor" stroke-width="1.5"/></svg>';
+
+/** Spinner SVG icon for loading state. Wrapped in a span with .web-search-spinner class for CSS rotation animation. */
+var SPINNER_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 2C4.68629 2 2 4.68629 2 8C2 11.3137 4.68629 14 8 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+// === Style Injection ===
+
+/**
+ * Inject a <style> element into the document head for button state classes
+ * and textarea highlight animation. Idempotent — does nothing if already injected.
+ */
+function injectStyles() {
+  if (document.getElementById('web-search-styles')) {
+    return;
+  }
+
+  var style = document.createElement('style');
+  style.id = 'web-search-styles';
+  style.textContent = [
+    '@keyframes web-search-spin {',
+    '  from { transform: rotate(0deg); }',
+    '  to { transform: rotate(360deg); }',
+    '}',
+    '.web-search-btn-loading .web-search-spinner {',
+    '  display: inline-flex;',
+    '  animation: web-search-spin 0.8s linear infinite;',
+    '}',
+    '.web-search-btn-loading .web-search-spinner svg {',
+    '  display: block;',
+    '}',
+    '.web-search-btn-error,',
+    '.web-search-btn-error:hover {',
+    '  background-color: rgba(239, 68, 68, 0.15) !important;',
+    '  border-color: rgba(239, 68, 68, 0.4) !important;',
+    '  color: #ef4444 !important;',
+    '}',
+    '.web-search-highlight {',
+    '  transition: background-color 0.3s ease;',
+    '  background-color: rgba(59, 130, 246, 0.1) !important;',
+    '}',
+  ].join('\n');
+  document.head.appendChild(style);
+}
 
 // === Mode Detection ===
 
@@ -90,7 +142,7 @@ function findToolbarContainer() {
  */
 function createButton() {
   var btn = document.createElement('button');
-  btn.className = 'ds-toggle-button';
+  btn.className = 'ds-toggle-button web-search-btn';
   btn.setAttribute('aria-disabled', 'true');
   btn.setAttribute('aria-label', 'Web 搜索');
   btn.setAttribute('title', 'Web 搜索 — 通过 Exa API 搜索网络');
@@ -146,6 +198,95 @@ function removeButton() {
     webSearchButton.remove();
     webSearchButton = null;
   }
+
+  // Reset state trackers when button is removed
+  buttonState = 'idle';
+  if (errorRevertTimer) {
+    clearTimeout(errorRevertTimer);
+    errorRevertTimer = null;
+  }
+}
+
+// === Button State Machine ===
+
+/**
+ * Transition the button to loading state.
+ * Swaps icon to animated spinner, changes text to "搜索中...",
+ * disables the button, and sets aria-busy.
+ * No-op if the button is not in the DOM.
+ */
+function setButtonLoading() {
+  if (!webSearchButton || !webSearchButton.isConnected) {
+    return;
+  }
+
+  buttonState = 'loading';
+  webSearchButton.classList.add('web-search-btn-loading');
+  webSearchButton.classList.remove('web-search-btn-error');
+  webSearchButton.setAttribute('aria-disabled', 'true');
+  webSearchButton.setAttribute('aria-busy', 'true');
+  webSearchButton.innerHTML = '<span class="web-search-spinner">' + SPINNER_SVG + '</span><span>搜索中...</span>';
+}
+
+/**
+ * Transition the button to error state.
+ * Applies red-tint CSS class, changes text to "搜索失败",
+ * and schedules an auto-revert to idle after 3 seconds.
+ * Clears any pending error revert timer before setting a new one.
+ * No-op if the button is not in the DOM.
+ */
+function setButtonError() {
+  if (!webSearchButton || !webSearchButton.isConnected) {
+    return;
+  }
+
+  // Cancel any pending revert timer
+  if (errorRevertTimer) {
+    clearTimeout(errorRevertTimer);
+    errorRevertTimer = null;
+  }
+
+  buttonState = 'error';
+  webSearchButton.classList.remove('web-search-btn-loading');
+  webSearchButton.classList.add('web-search-btn-error');
+  webSearchButton.setAttribute('aria-disabled', 'true');
+  webSearchButton.setAttribute('aria-busy', 'false');
+  webSearchButton.innerHTML = WEB_SEARCH_ICON_SVG + '<span>搜索失败</span>';
+
+  // Auto-revert to idle after 3 seconds
+  errorRevertTimer = setTimeout(function () {
+    errorRevertTimer = null;
+    setButtonIdle();
+  }, 3000);
+}
+
+/**
+ * Transition the button to idle state.
+ * Restores the original icon and "Web搜索" text, removes loading/error
+ * CSS classes, clears aria-busy, and delegates enabled/disabled to
+ * updateButtonState() (which checks API key + textarea content).
+ * Clears any pending error revert timer.
+ * No-op if the button is not in the DOM.
+ */
+function setButtonIdle() {
+  if (!webSearchButton || !webSearchButton.isConnected) {
+    return;
+  }
+
+  // Cancel any pending revert timer
+  if (errorRevertTimer) {
+    clearTimeout(errorRevertTimer);
+    errorRevertTimer = null;
+  }
+
+  buttonState = 'idle';
+  webSearchButton.classList.remove('web-search-btn-loading');
+  webSearchButton.classList.remove('web-search-btn-error');
+  webSearchButton.setAttribute('aria-busy', 'false');
+  webSearchButton.innerHTML = WEB_SEARCH_ICON_SVG + '<span>Web搜索</span>';
+
+  // Restore the correct enabled/disabled state based on API key + textarea content
+  updateButtonState();
 }
 
 // === Button State ===
@@ -220,19 +361,45 @@ function injectFormattedText(text) {
   textarea.dispatchEvent(inputEvent);
 }
 
+/**
+ * Briefly highlight the textarea after search results are injected.
+ * Adds a CSS class with a background-color transition (configured in
+ * the injected <style> element), then removes it after 600ms so the
+ * transition animates back to the normal background.
+ *
+ * No-op if the textarea is not found.
+ */
+function highlightTextarea() {
+  var textarea = findTextarea();
+  if (!textarea) {
+    return;
+  }
+
+  textarea.classList.add('web-search-highlight');
+  setTimeout(function () {
+    // Re-query in case the original textarea was replaced by React
+    var currentTextarea = findTextarea();
+    if (currentTextarea && currentTextarea.isConnected) {
+      currentTextarea.classList.remove('web-search-highlight');
+    }
+  }, 600);
+}
+
 // === Search Handler ===
 
 /**
  * Handle a Web Search button click.
  *
- * 1. Reads the current textarea content as the search query
- * 2. Sends SEARCH_REQUEST to the background service worker
- * 3. On success: formats results via formatSearchResults() and
- *    injects them into the textarea via injectFormattedText()
- * 4. On error: silently returns (error UI feedback is US-005 scope)
+ * Implements a 4-state button machine:
+ *   idle → loading → success (restore idle + highlight textarea)
+ *                  → error (red tint + "搜索失败", auto-revert 3s)
  *
- * Guards against: empty textarea, missing API key (button should
- * already be disabled in these cases, but double-check).
+ * Guards:
+ * - Empty textarea / missing API key: ignored (button already disabled)
+ * - Double-click during loading: ignored (buttonState === 'loading')
+ * - Stale callbacks after SPA navigation: ignored (button isConnected check)
+ *
+ * @see setButtonLoading, setButtonError, setButtonIdle
  */
 function handleWebSearch() {
   var textarea = findTextarea();
@@ -242,14 +409,20 @@ function handleWebSearch() {
 
   var query = textarea.value.trim();
   if (!query) {
-    // Empty textarea — button should already be disabled
     return;
   }
 
   if (!hasApiKey) {
-    // No API key — button should already be disabled with tooltip
     return;
   }
+
+  // Guard: prevent double-click / spam during loading state
+  if (buttonState === 'loading') {
+    return;
+  }
+
+  // Enter loading state
+  setButtonLoading();
 
   chrome.runtime.sendMessage(
     { action: 'SEARCH_REQUEST', query: query },
@@ -257,23 +430,36 @@ function handleWebSearch() {
      * @param {{ results?: Array<{ title: string, url: string, text: string }>, error?: string }} response
      */
     function (response) {
+      // Stale-callback guard: button may have been destroyed
+      // and re-injected by SPA navigation during the async call.
+      if (!webSearchButton || !webSearchButton.isConnected) {
+        return;
+      }
+
       // chrome.runtime.lastError means the background worker is unavailable
       if (chrome.runtime.lastError) {
+        setButtonError();
         return;
       }
 
       if (!response) {
+        setButtonError();
         return;
       }
 
       if (response.error) {
-        // Error feedback is US-005 scope — silently return
+        setButtonError();
         return;
       }
 
-      if (response.results) {
+      if (response.results && response.results.length > 0) {
         var formattedText = formatSearchResults(response.results, query);
         injectFormattedText(formattedText);
+        highlightTextarea();
+        setButtonIdle();
+      } else {
+        // Zero results — restore idle (not an error)
+        setButtonIdle();
       }
     }
   );
@@ -428,6 +614,7 @@ function onButtonClick(event) {
  * and sets up the MutationObserver + input listener.
  */
 function init() {
+  injectStyles();
   injectButton();
   setupObserver();
   document.body.addEventListener('input', onTextareaInput);
