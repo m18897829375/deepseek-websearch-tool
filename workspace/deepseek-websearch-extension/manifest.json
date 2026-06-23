@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "DeepSeek Web Search",
+  "version": "0.1.0",
+  "description": "Add Exa-powered web search capability to DeepSeek Expert mode chat.",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://chat.deepseek.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
