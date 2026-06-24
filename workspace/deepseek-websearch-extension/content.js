@@ -37,6 +37,15 @@ var buttonState = 'idle';
 /** @type {ReturnType<typeof setTimeout> | null} Timer handle for error state auto-revert. */
 var errorRevertTimer = null;
 
+/**
+ * Persists the last known model mode across SPA navigations.
+ * History conversation pages (/a/chat/s/<uuid>) do not render div[role='radio']
+ * elements, so this fallback is used when radios are absent.
+ * Updated every time isExpertMode() finds radio elements on the page.
+ * @type {null | 'expert' | 'instant'}
+ */
+var lastKnownMode = null;
+
 // === SVG Icon ===
 
 /** Globe/search icon SVG string for the Web Search button. */
@@ -94,10 +103,14 @@ function injectStyles() {
  */
 function isExpertMode() {
   var radios = document.querySelectorAll('div[role="radio"]');
-  if (radios.length < 2) {
-    return false;
+  if (radios.length >= 2) {
+    // Update lastKnownMode from radio state for fallback on history pages
+    lastKnownMode = radios[1].getAttribute('aria-checked') === 'true' ? 'expert' : 'instant';
+    return lastKnownMode === 'expert';
   }
-  return radios[1].getAttribute('aria-checked') === 'true';
+  // History conversation pages have no radios — use lastKnownMode fallback
+  console.log('[WebSearch] isExpertMode: lastKnownMode=' + lastKnownMode + ', radios.length=' + radios.length + ', using fallback');
+  return lastKnownMode === 'expert';
 }
 
 // === DOM Helpers ===
@@ -539,17 +552,43 @@ function handleDomMutation() {
     clearTimeout(reinsertTimer);
   }
 
-  reinsertTimer = setTimeout(function () {
-    if (isExpertMode()) {
-      // Button may have been destroyed by React re-render — re-inject
-      if (!webSearchButton || !webSearchButton.isConnected) {
-        injectButton();
+  // Check radios immediately to decide strategy
+  var radios = document.querySelectorAll('div[role="radio"]');
+
+  if (radios.length === 0) {
+    // No radios found — may be a history conversation page.
+    // Do NOT remove the button; wait 300ms and retry.
+    // Existing button stays visible if present.
+    reinsertTimer = setTimeout(function () {
+      var retryRadios = document.querySelectorAll('div[role="radio"]');
+      if (retryRadios.length === 0 && lastKnownMode === null) {
+        // Still no radios and never initialized — safe to remove
+        removeButton();
+      } else {
+        // Radios now exist OR lastKnownMode fallback available — re-evaluate
+        if (isExpertMode()) {
+          if (!webSearchButton || !webSearchButton.isConnected) {
+            injectButton();
+          }
+        } else {
+          removeButton();
+        }
       }
-    } else {
-      // Not in Expert mode — clean up
-      removeButton();
-    }
-  }, 300);
+    }, 300);
+  } else {
+    // Radios exist — normal debounce path: re-evaluate after 300ms
+    reinsertTimer = setTimeout(function () {
+      if (isExpertMode()) {
+        // Button may have been destroyed by React re-render — re-inject
+        if (!webSearchButton || !webSearchButton.isConnected) {
+          injectButton();
+        }
+      } else {
+        // Not in Expert mode — clean up
+        removeButton();
+      }
+    }, 300);
+  }
 }
 
 /**
