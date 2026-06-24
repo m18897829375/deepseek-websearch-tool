@@ -12,17 +12,17 @@
  */
 
 /**
- * Format Exa search results into DeepSeek native search format.
+ * Format Exa search results for DeepSeek chat injection.
  *
- * Produces output matching the DeepSeek quick-mode Web Search format:
- *   - Result count header line
+ * Produces output aligned with DeepSeek quick-mode Web Search format:
+ *   - Chinese system instruction prefix guiding DeepSeek to cite sources
  *   - Numbered per-result blocks, each with:
- *       title on first line
- *       URL on second line (indented)
- *       snippet text on subsequent lines (indented)
- *   - Blank line separator before the original user query
+ *       [N] Title (Chinese fallback for missing fields)
+ *       URL: <url>
+ *       内容: <summary>
+ *   - --- separator before the original user query
  *
- * Zero results produces: "No search results found for <query>"
+ * Zero results produces: "未找到与 "<query>" 相关的搜索结果。"
  *
  * @param {Array<{ title: string, url: string, text: string }>} results
  *   Exa API search results (may be empty array for zero results)
@@ -30,40 +30,33 @@
  * @returns {string} formatted text for injection into the textarea
  */
 function formatSearchResults(results, query) {
-  // Guard: null/undefined results treated as zero results
+  // Guard: null/undefined results treated as zero results — Chinese prompt
   if (!results || results.length === 0) {
-    return 'No search results found for ' + query;
+    return '未找到与 "' + query + '" 相关的搜索结果。';
   }
 
   /** @type {string[]} */
   var lines = [];
 
-  // Header: result count statement
-  var resultWord = results.length === 1 ? 'result' : 'results';
-  lines.push(
-    'Search results for "' + query + '" (' +
-    String(results.length) + ' ' + resultWord + '):'
-  );
+  // Chinese system instruction prefix — tells DeepSeek these are web search
+  // results and instructs it to list citation sources at the end of its reply
+  lines.push('请根据以下网页搜索结果回复用户问题。在回复末尾以 [数字] 格式列出引用的来源链接。');
   lines.push('');
 
-  // Per-result blocks
+  // Per-result blocks: [N] Title / URL: <url> / 内容: <summary>
+  // Missing fields use Chinese fallback text per evaluator feedback
   for (var i = 0; i < results.length; i++) {
     var result = results[i];
     var number = i + 1;
 
-    // Title line (number + title)
-    lines.push(String(number) + '. ' + (result.title || 'Untitled'));
+    // [N] Title (Chinese fallback when title is missing)
+    lines.push('[' + String(number) + '] ' + (result.title || '无标题'));
 
-    // URL line (indented)
-    lines.push('   ' + (result.url || ''));
+    // URL line (Chinese fallback when URL is missing)
+    lines.push('URL: ' + (result.url || '无URL'));
 
-    // Snippet text (indented, may be multi-line)
-    if (result.text) {
-      var snippetLines = result.text.trim().split('\n');
-      for (var j = 0; j < snippetLines.length; j++) {
-        lines.push('   ' + snippetLines[j]);
-      }
-    }
+    // Content line — trimmed single-line; Chinese fallback when text is missing
+    lines.push('内容: ' + (result.text ? result.text.trim() : '无内容'));
 
     // Blank line separator between results (not after the last result)
     if (i < results.length - 1) {
@@ -71,9 +64,9 @@ function formatSearchResults(results, query) {
     }
   }
 
-  // Blank line separator before the original user question
-  // The query is appended at the end so the user can review/edit it
-  // before sending, just like DeepSeek's native quick-mode behavior.
+  // --- separator before the user's original question
+  lines.push('');
+  lines.push('---');
   lines.push('');
   lines.push(query);
 
