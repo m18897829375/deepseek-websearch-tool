@@ -129,7 +129,11 @@ function findToolbarContainer() {
     }
     container = container.parentElement;
   }
-  return null;
+
+  // Fallback: when .ds-toggle-button elements are not rendered yet
+  // (e.g., during initial page load before React hydrates the toolbar),
+  // fall back to textarea.parentElement so the button can still be injected.
+  return textarea.parentElement;
 }
 
 // === Button Lifecycle ===
@@ -143,6 +147,7 @@ function findToolbarContainer() {
 function createButton() {
   var btn = document.createElement('button');
   btn.className = 'ds-toggle-button web-search-btn';
+  btn.setAttribute('data-ralph-web-search', '');
   btn.setAttribute('aria-disabled', 'true');
   btn.setAttribute('aria-label', 'Web 搜索');
   btn.setAttribute('title', 'Web 搜索 — 通过 Exa API 搜索网络');
@@ -591,9 +596,11 @@ function onTextareaInput(event) {
 function onButtonClick(event) {
   var target = /** @type {HTMLElement} */ (event.target);
 
-  // Walk up from the clicked element to find the button
-  // (the click may land on the SVG or span child inside the button)
-  var btn = target.closest('.ds-toggle-button[aria-label="Web 搜索"]');
+  // Walk up from the clicked element to find the button.
+  // Uses the data-ralph-web-search attribute for stable targeting
+  // that survives React DOM replacement (CSS attribute selectors on
+  // .ds-toggle-button would fail after React re-renders the toolbar).
+  var btn = target.closest('[data-ralph-web-search]');
   if (!btn) {
     return;
   }
