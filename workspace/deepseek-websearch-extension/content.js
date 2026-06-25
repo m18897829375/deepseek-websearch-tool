@@ -27,6 +27,21 @@ var reinsertTimer = null;
 /** @type {boolean} Tracks whether an Exa API key is configured in chrome.storage.sync. */
 var hasApiKey = false;
 
+/**
+ * Formatted search results queued for injection into the next DeepSeek
+ * chat/completion API request. Cleared to null immediately after one interception.
+ * @type {string | null}
+ */
+var pendingSearchResults = null;
+
+/**
+ * Tracks whether the main-world API interceptors have already been installed.
+ * Used instead of DOM element checks because the injected <script> is removed
+ * immediately after execution.
+ * @type {boolean}
+ */
+var apiInterceptorsInstalled = false;
+
 /** Default Exa API key used as fallback when the user has not configured one in chrome.storage.sync. */
 var DEFAULT_API_KEY = '[REDACTED]';
 
@@ -437,6 +452,11 @@ function handleWebSearch() {
     return;
   }
 
+  // Guard: prevent a new search while previous results are still waiting to be sent.
+  if (pendingSearchResults !== null) {
+    return;
+  }
+
   // Guard: prevent double-click / spam during loading state
   if (buttonState === 'loading') {
     return;
@@ -475,8 +495,10 @@ function handleWebSearch() {
 
       if (response.results && response.results.length > 0) {
         var formattedText = formatSearchResults(response.results, query);
-        injectFormattedText(formattedText);
-        highlightTextarea();
+        pendingSearchResults = formattedText;
+        document.dispatchEvent(new CustomEvent('ralph-web-search-results-ready', {
+          detail: formattedText,
+        }));
         setButtonIdle();
       } else {
         // Zero results — restore idle (not an error)
@@ -657,6 +679,105 @@ function onButtonClick(event) {
   handleWebSearch();
 }
 
+// === API Request Interception ===
+
+/**
+ * Inject a script into the page's main world to monkey-patch window.fetch
+ * and XMLHttpRequest.prototype.send. Because Manifest V3 content scripts run
+ * in an isolated JavaScript world, direct monkey-patching of content.js'
+ * window.fetch would not intercept requests made by DeepSeek's own page code.
+ *
+ * The injected script listens for a CustomEvent from the content script that
+ * carries formatted search results, then prepends them to the prompt field of
+ * the next POST /api/v0/chat/completion request. After one interception the
+ * pending results are cleared to null to prevent duplicate injection.
+ */
+function installApiInterceptors() {
+  if (apiInterceptorsInstalled) {
+    return;
+  }
+  apiInterceptorsInstalled = true;
+
+  var script = document.createElement('script');
+  script.id = 'web-search-api-intercept';
+  script.textContent = [
+    '(function () {',
+    '  var TARGET_URL = "/api/v0/chat/completion";',
+    '  var RESULTS_EVENT = "ralph-web-search-results-ready";',
+    '  var METHOD_KEY = "__webSearchMethod_" + Math.random().toString(36).slice(2);',
+    '  var URL_KEY = "__webSearchUrl_" + Math.random().toString(36).slice(2);',
+    '  var pendingSearchResults = null;',
+    '',
+    '  document.addEventListener(RESULTS_EVENT, function (event) {',
+    '    pendingSearchResults = event && event.detail ? event.detail : null;',
+    '  });',
+    '',
+    '  var originalFetch = window.fetch;',
+    '  window.fetch = function (url, options) {',
+    '    options = options || {};',
+    '    if (!pendingSearchResults || typeof url !== "string" || url.indexOf(TARGET_URL) === -1 || options.method !== "POST") {',
+    '      return originalFetch.apply(this, arguments);',
+    '    }',
+    '    try {',
+    '      var bodyString = typeof options.body === "string" ? options.body : null;',
+    '      if (!bodyString) {',
+    '        return originalFetch.apply(this, arguments);',
+    '      }',
+    '      var body = JSON.parse(bodyString);',
+    '      if (body && typeof body.prompt === "string") {',
+    '        body.prompt = pendingSearchResults + "\\n\\n" + body.prompt;',
+    '        var newOptions = {};',
+    '        for (var key in options) {',
+    '          newOptions[key] = options[key];',
+    '        }',
+    '        newOptions.body = JSON.stringify(body);',
+    '        pendingSearchResults = null;',
+    '        return originalFetch(url, newOptions);',
+    '      }',
+    '    } catch (e) {',
+    '      console.warn("[WebSearch] Failed to intercept fetch request:", e);',
+    '    }',
+    '    return originalFetch.apply(this, arguments);',
+    '  };',
+    '',
+    '  var originalXhrOpen = XMLHttpRequest.prototype.open;',
+    '  var originalXhrSend = XMLHttpRequest.prototype.send;',
+    '',
+    '  XMLHttpRequest.prototype.open = function (method, url) {',
+    '    this[METHOD_KEY] = method;',
+    '    this[URL_KEY] = url;',
+    '    return originalXhrOpen.apply(this, arguments);',
+    '  };',
+    '',
+    '  XMLHttpRequest.prototype.send = function (body) {',
+    '    var method = this[METHOD_KEY] || "POST";',
+    '    var url = this[URL_KEY] || "";',
+    '    if (!pendingSearchResults || typeof url !== "string" || url.indexOf(TARGET_URL) === -1 || method !== "POST") {',
+    '      return originalXhrSend.apply(this, arguments);',
+    '    }',
+    '    try {',
+    '      var bodyString = typeof body === "string" ? body : null;',
+    '      if (!bodyString) {',
+    '        return originalXhrSend.apply(this, arguments);',
+    '      }',
+    '      var requestBody = JSON.parse(bodyString);',
+    '      if (requestBody && typeof requestBody.prompt === "string") {',
+    '        requestBody.prompt = pendingSearchResults + "\\n\\n" + requestBody.prompt;',
+    '        pendingSearchResults = null;',
+    '        return originalXhrSend.call(this, JSON.stringify(requestBody));',
+    '      }',
+    '    } catch (e) {',
+    '      console.warn("[WebSearch] Failed to intercept XHR request:", e);',
+    '    }',
+    '    return originalXhrSend.apply(this, arguments);',
+    '  };',
+    '})();',
+  ].join('\n');
+
+  (document.head || document.documentElement).appendChild(script);
+  script.remove();
+}
+
 // === Initialization ===
 
 /**
@@ -666,6 +787,7 @@ function onButtonClick(event) {
  */
 function init() {
   injectStyles();
+  installApiInterceptors();
   injectButton();
   setupObserver();
   document.body.addEventListener('input', onTextareaInput);
