@@ -48,3 +48,19 @@
   - element.closest(selector) is the cleanest way to handle event delegation with nested children (SVG, span inside button)
   - Exa API returns { results: Array<{title, url, text}> } — text field may contain multi-line snippets; split and indent each line for readability
 ---
+
+## 2026-06-25 19:30 CST - US-F01
+- **What was implemented:**
+  - utils/search-format.js: Replaced English search result format with Chinese system instruction + numbered URL index format aligned with DeepSeek quick mode behavior.
+  - Chinese system instruction prefix: "请根据以下网页搜索结果回复用户问题。在回复末尾以 [数字] 格式列出引用的来源链接。"
+  - Per-result format: [N] Title / URL: <url> / 内容: <summary> (single-line, Chinese fallback for missing fields: 无标题/无URL/无内容)
+  - --- separator before the user's original question
+  - Zero results: Chinese prompt "未找到与 "query" 相关的搜索结果。"
+- **Files changed:**
+  - workspace/deepseek-websearch-extension/utils/search-format.js (modified — formatSearchResults function rewritten)
+- **Learnings for future iterations:**
+  - Contract LOCKED at round 1 with score 87/100 — evaluator noted missing result fields should use Chinese fallback, implemented accordingly
+  - Pure formatting function change only; content.js unchanged (same function signature)
+  - Typecheck passes: npx tsc --noEmit zero errors
+  - Evaluator will handle browser verification of the actual output format
+---

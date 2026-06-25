@@ -1,99 +1,98 @@
 {
-  "projectName": "DeepSeek Web Search Extension",
-  "branchName": "ralph/deepseek-websearch-extension",
+  "projectName": "DeepSeek Web Search Extension — API Intercept v0.2.0",
+  "branchName": "ralph/deepseek-websearch-v0.2.0",
   "techStack": {
-    "language": "JavaScript (vanilla JS, no framework)",
+    "language": "JavaScript (vanilla JS)",
     "runtime": "Chrome Extension Manifest V3",
-    "buildTool": "None (plain JS files loaded directly by Chrome)",
-    "testRunner": "npx tsc --noEmit (typecheck), Chrome DevTools Console (runtime verification)",
-    "linterFormatter": "None (plain .js files)",
-    "packageManager": "npm (for TypeScript dev dependency only)",
+    "buildTool": "None",
+    "testRunner": "npx tsc --noEmit",
     "directory": "workspace/deepseek-websearch-extension/"
   },
-  "description": "Chrome 扩展：为 DeepSeek 专家模式（DeepThink/R1）添加 Web 搜索能力。在聊天页面注入搜索按钮，通过 Exa API 获取搜索结果，将格式化上下文拼接到用户输入中发送，使专家模式也能获得网络搜索增强。",
+  "description": "专家模式网页搜索根本性修复：修复按钮无反应（API Key 同步）、升级为 DeepSeek 官方搜索格式（[webpage X begin]...[webpage X end] + [citation:X]）、fetch/XHR 拦截注入（不污染 textarea）、搜索后自动发送。使用用户 Exa API key 调试。",
   "userStories": [
     {
       "id": "US-001",
-      "title": "创建 Chrome 扩展骨架并在 Expert 模式下注入 Web 搜索按钮",
-      "description": "作为 DeepSeek 用户，当我在专家模式下聊天时，我希望在输入区域看到一个「Web 搜索」按钮，以便我能主动触发网络搜索。",
+      "title": "API Key 状态同步 — 修复按钮无反应",
+      "description": "作为用户，我希望点击 Web搜索 按钮时有反应，而不是什么都没有发生。根因是 content.js 的 hasApiKey 标志仅从 chrome.storage.sync 读取，而 key 只在 service-worker.js 硬编码，导致按钮始终禁用。",
       "acceptanceCriteria": [
-        "创建 manifest.json（MV3），permissions: storage, activeTab，host: chat.deepseek.com",
-        "创建 content.js：通过 div[role='radio'] 的 aria-checked 检测 Expert 模式",
-        "Expert 模式下在 textarea 工具栏区域注入搜索按钮，样式复用 .ds-toggle-button",
-        "Instant 模式下隐藏按钮",
-        "使用 MutationObserver 监听 SPA 路由变化，切换后自动重新注入按钮",
-        "输入框为空时按钮不可点击",
+        "content.js 顶部添加 var DEFAULT_API_KEY = '[REDACTED]'",
+        "checkApiKeyStatus() 中 storage 无 key 时回退检查 DEFAULT_API_KEY",
+        "updateButtonState() 使用相同的回退逻辑（hasApiKey = storage值 || DEFAULT_API_KEY）",
+        "storage 中有用户配置的 key 时优先使用用户配置的 key",
+        "按钮在 Expert 模式 + textarea 有内容 + hasApiKey 为真时显示为可用（移除 aria-disabled='true'）",
         "Typecheck passes"
       ],
       "priority": 1,
       "passes": false,
-      "notes": "参考 OpenCLI clis/deepseek/utils.js 中的 DOM 选择器（TEXTAREA_SELECTOR, div[role='radio'], .ds-toggle-button）"
+      "notes": "仅改 content.js。这是所有后续修复的前提——按钮必须先能点击。"
     },
     {
       "id": "US-002",
-      "title": "实现 Exa API 搜索调用（background service worker）",
-      "description": "作为用户，当我点击搜索按钮后，扩展应在后台通过 Exa API 执行搜索并返回结构化结果。",
+      "title": "搜索结果格式升级为 DeepSeek 官方格式",
+      "description": "作为用户，我希望搜索结果使用 DeepSeek 官方格式（[webpage X begin]...[webpage X end] + [citation:X]），让模型可靠地识别和使用搜索结果，而不是当前的自定义中文格式。",
       "acceptanceCriteria": [
-        "创建 background/service-worker.js：注册 chrome.runtime.onMessage 监听",
-        "收到搜索请求后调用 Exa API（POST https://api.exa.ai/search, x-api-key header）",
-        "请求参数：query（用户输入）, numResults（默认5）, type（'auto'）",
-        "解析响应 results[] 数组，每项含 title, url, text",
-        "搜索超时 15 秒，网络错误返回友好错误消息而非静默失败",
+        "formatSearchResults() 输出改为官方格式：英文系统指令 + [webpage 1 begin]...[webpage 1 end] 块",
+        "每条结果包含 Title/URL/Content 三字段",
+        "指令中包含 [citation:X] 引用规则说明",
+        "包含 Today's date is {当前日期}",
+        "保留 --- 分隔线 + 用户原始问题",
+        "零结果时输出中文提示（保持现有行为）",
         "Typecheck passes"
       ],
       "priority": 2,
       "passes": false,
-      "notes": "API Key 通过 chrome.storage.sync 获取，需与 US-003 配合"
+      "notes": "仅改 utils/search-format.js 的 formatSearchResults 函数。官方格式模板来自 DeepSeek-R1 GitHub 仓库。"
     },
     {
       "id": "US-003",
-      "title": "实现 API Key 配置弹出窗口",
-      "description": "作为用户，我需要通过扩展弹出窗口配置我的 Exa API Key 才能使搜索功能正常工作。",
+      "title": "API 请求拦截 — fetch/XHR monkey-patch",
+      "description": "作为用户，我希望搜索结果在 API 层面注入而不是出现在 textarea 中。通过 monkey-patch window.fetch 和 XMLHttpRequest，拦截 POST /api/v0/chat/completion，将格式化搜索结果注入请求体的 prompt 字段前部。",
       "acceptanceCriteria": [
-        "创建 popup/popup.html + popup.js：API Key 输入框",
-        "通过 chrome.storage.sync 存取 API Key",
-        "未配置 API Key 时搜索按钮显示禁用态，tooltip 提示配置",
-        "Popup 显示配置状态（已配置 / 未配置）",
-        "提供「获取 Exa API Key」链接指向 https://exa.ai",
+        "monkey-patch window.fetch：拦截 url 包含 /api/v0/chat/completion 的 POST 请求",
+        "拦截器读取 options.body 中的 prompt 字段，在前面插入 pendingSearchResults",
+        "monkey-patch XMLHttpRequest.prototype.send：同样拦截 chat/completion 请求",
+        "pendingSearchResults 在一次拦截后立即清空为 null（防重复）",
+        "当 pendingSearchResults 为 null 时，fetch/XHR 原封不动通过",
+        "handleWebSearch() 成功回调中将格式化结果存入 pendingSearchResults 变量",
+        "移除旧的 injectFormattedText() 调用（不再注入 textarea）",
         "Typecheck passes"
       ],
       "priority": 3,
       "passes": false,
-      "notes": ""
+      "notes": "仅改 content.js。依赖 US-001（hasApiKey 可用）和 US-002（格式化函数输出官方格式）。这是核心架构变更。"
     },
     {
       "id": "US-004",
-      "title": "搜索结果格式化注入到输入框",
-      "description": "作为用户，我希望搜索结果以 DeepSeek 原生搜索相同格式注入到输入框，使 Expert 模式下的搜索体验与快速模式一致。",
+      "title": "搜索后自动发送消息",
+      "description": "作为用户，我希望点击 Web搜索 后消息自动发送，不需要再手动点击 DeepSeek 的发送按钮。",
       "acceptanceCriteria": [
-        "创建 utils/search-format.js：将 Exa 结果转为 DeepSeek 原生搜索格式",
-        "格式包含：搜索结果数量说明 + 每条结果的标题、URL、摘要",
-        "原始用户问题保留在搜索上下文之后",
-        "拼接后触发 React input 事件确保 DeepSeek SPA 识别内容变更",
-        "用户可在注入后编辑内容再发送",
-        "Typecheck passes",
-        "Verify in browser using dev-browser skill（对比 DeepSeek 原生搜索格式）"
+        "新增 clickDeepSeekSendButton() 函数：查找并点击 DeepSeek 发送按钮",
+        "发送按钮查找策略：[data-testid='send-button'] → textarea 旁的 button → 降级方案",
+        "handleWebSearch() 成功回调中调用 clickDeepSeekSendButton()",
+        "自动发送失败时 fallback 到 textarea 注入 + highlight（不丢失搜索结果）",
+        "通过 pendingSearchResults 确保不重复发送",
+        "Typecheck passes"
       ],
       "priority": 4,
       "passes": false,
-      "notes": "搜索结果的精确格式需在浏览器验证阶段与 DeepSeek 快速模式搜索输出对比确认"
+      "notes": "仅改 content.js。依赖 US-003（pendingSearchResults 变量和拦截器就绪）。"
     },
     {
       "id": "US-005",
-      "title": "搜索状态反馈与边界处理",
-      "description": "作为用户，我希望在搜索过程中看到清晰的状态反馈，且按钮在所有边界场景下正常工作。",
+      "title": "Chrome 端到端调试验证",
+      "description": "作为开发者，使用用户的 Exa API key 在 Chrome 中加载扩展并验证完整流程：专家模式下输入问题 → 点击 Web搜索 → 按钮 loading → 自动发送 → DeepSeek 回复包含 [citation:X] 引用。",
       "acceptanceCriteria": [
-        "按钮状态机：idle -> loading（spinner + '搜索中...'）-> success（恢复）或 error（红色 + '搜索失败'，3秒恢复）",
-        "搜索结果拼接完成后输入框短暂高亮闪烁",
-        "SPA 路由切换后按钮自动重新注入且状态正确",
-        "模型切换（Instant <-> Expert）时按钮正确显隐",
-        "对话历史页面中按钮正常工作",
-        "Typecheck passes",
-        "Verify in browser using dev-browser skill"
+        "Chrome 中加载扩展（chrome://extensions/ → 加载已解压的扩展程序）",
+        "打开 chat.deepseek.com → 切换到专家模式（DeepThink/R1）",
+        "输入测试问题 → Web搜索 按钮变为可用（蓝紫色）",
+        "点击按钮 → 变为 loading（spinner + '搜索中...'）→ 自动发送",
+        "DeepSeek 回复中包含 [citation:X] 格式的引用",
+        "Console 无 JavaScript 错误",
+        "textarea 在搜索前后保持干净（只有用户原始问题）"
       ],
       "priority": 5,
       "passes": false,
-      "notes": ""
+      "notes": "使用用户 Exa API key: [REDACTED]。需要用户配合在 Chrome 中操作。"
     }
   ]
 }
