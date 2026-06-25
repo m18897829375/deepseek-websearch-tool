@@ -27,6 +27,9 @@ var reinsertTimer = null;
 /** @type {boolean} Tracks whether an Exa API key is configured in chrome.storage.sync. */
 var hasApiKey = false;
 
+/** Default Exa API key used as fallback when the user has not configured one in chrome.storage.sync. */
+var DEFAULT_API_KEY = '[REDACTED]';
+
 /**
  * Current button state for the 4-state machine:
  * idle → loading → success (back to idle) or error (auto-revert after 3s).
@@ -504,7 +507,8 @@ function checkApiKeyStatus() {
       var key = items['exaApiKey'];
       var wasConfigured = hasApiKey;
 
-      hasApiKey = !!(key && typeof key === 'string' && key.trim() !== '');
+      // User-configured storage key takes precedence; fall back to DEFAULT_API_KEY.
+      hasApiKey = !!(key && typeof key === 'string' && key.trim() !== '') || !!DEFAULT_API_KEY;
 
       // Only update the button if the state changed, to avoid unnecessary DOM writes
       if (hasApiKey !== wasConfigured) {
@@ -536,7 +540,8 @@ chrome.storage.onChanged.addListener(
     var change = changes['exaApiKey'];
     var newValue = change.newValue;
 
-    hasApiKey = !!(newValue && typeof newValue === 'string' && newValue.trim() !== '');
+    // User-configured storage key takes precedence; fall back to DEFAULT_API_KEY.
+    hasApiKey = !!(newValue && typeof newValue === 'string' && newValue.trim() !== '') || !!DEFAULT_API_KEY;
     updateButtonState();
   }
 );

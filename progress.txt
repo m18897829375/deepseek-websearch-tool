@@ -1,3 +1,15 @@
 # Ralph Progress Log
 Started: Thu Jun 25 14:42:58     2026
 ---
+
+## 2026-06-25 22:12+0800 - US-001
+- 在 `workspace/deepseek-websearch-extension/content.js` 顶部添加 `var DEFAULT_API_KEY = '[REDACTED]'`
+- 更新 `checkApiKeyStatus()`：storage 无 `exaApiKey` 时回退到 `DEFAULT_API_KEY`
+- 更新 `chrome.storage.onChanged` 监听器：保持同样的用户 key 优先 + 默认 key 回退逻辑
+- `updateButtonState()` 通过读取 `hasApiKey` 间接使用回退逻辑，按钮在 Expert 模式 + textarea 有内容 + 有 key 时可用
+- `npm run typecheck` 通过（exit code 0）
+- **Files changed:** `workspace/deepseek-websearch-extension/content.js`
+- **Learnings for future iterations:**
+  - 默认 key 应作为常量放在模块顶部，避免与 service-worker 硬编码逻辑耦合
+  - storage 监听器也需要同步回退逻辑，否则用户清空 key 后按钮会错误禁用
+---
