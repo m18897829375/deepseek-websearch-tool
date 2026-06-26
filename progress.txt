@@ -14,3 +14,16 @@ Started: Sat Jun 27 00:27:50     2026
   - Manifest V3 content scripts run in an isolated JS world; to intercept DeepSeek's own `fetch`, the patch must be injected into the page's main world via a `<script>` tag.
   - Pass results from the isolated content script to the main-world injected script using a `CustomEvent` (e.g. `ralph-web-search-results-ready`).
 ---
+
+## [2026-06-27T01:10:00Z] - US-004
+- Verified existing content.js implementation satisfies the locked US-004 contract:
+  - `installApiInterceptors()` injects a script that overrides `XMLHttpRequest.prototype.open` and `XMLHttpRequest.prototype.send`.
+  - XHR send interceptor only modifies requests when `pendingSearchResults` is non-null, stored method is `POST`, and stored URL contains `/api/v0/chat/completion`.
+  - Interceptor parses string body as JSON, checks `requestBody.prompt` is a string, rewrites it as `pendingSearchResults + "\\n\\n" + requestBody.prompt`, clears `pendingSearchResults` to `null`, and calls `originalXhrSend.call(this, JSON.stringify(requestBody))`.
+  - When `pendingSearchResults` is null or request does not match, falls back to `originalXhrSend.apply(this, arguments)` without mutation.
+- Files changed: none (XHR monkey-patch already present alongside fetch interceptor).
+- `npm run typecheck` passed with exit code 0.
+- **Learnings for future iterations:**
+  - XHR interception must capture `method` and `url` in `open()` because `send()` only receives the body.
+  - Use random symbol keys on XHR instances to avoid collisions with page code.
+---
