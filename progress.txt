@@ -1,30 +1,16 @@
 # Ralph Progress Log
-Started: Thu Jun 25 14:42:58     2026
+Started: Sat Jun 27 00:27:50     2026
 ---
 
-## 2026-06-25 22:12+0800 - US-001
-- 在 `workspace/deepseek-websearch-extension/content.js` 顶部添加 `var DEFAULT_API_KEY = '[REDACTED]'`
-- 更新 `checkApiKeyStatus()`：storage 无 `exaApiKey` 时回退到 `DEFAULT_API_KEY`
-- 更新 `chrome.storage.onChanged` 监听器：保持同样的用户 key 优先 + 默认 key 回退逻辑
-- `updateButtonState()` 通过读取 `hasApiKey` 间接使用回退逻辑，按钮在 Expert 模式 + textarea 有内容 + 有 key 时可用
-- `npm run typecheck` 通过（exit code 0）
-- **Files changed:** `workspace/deepseek-websearch-extension/content.js`
+## [2026-06-26T16:39:37Z] - US-003
+- Verified existing content.js implementation satisfies the locked US-003 contract:
+  - Top-level `var pendingSearchResults = null` is declared.
+  - `installApiInterceptors()` injects a self-contained main-world `<script>` that monkey-patches `window.fetch`.
+  - Interceptor checks `POST` + URL containing `/api/v0/chat/completion`, parses JSON body, prepends `pendingSearchResults` + `"\\n\\n"` to `body.prompt`, then clears `pendingSearchResults` to `null`.
+  - Falls back to original `fetch` when `pendingSearchResults` is null or URL/method does not match.
+- Files changed: none (implementation already present in commit 0207a03).
+- `npm run typecheck` passed with exit code 0.
 - **Learnings for future iterations:**
-  - 默认 key 应作为常量放在模块顶部，避免与 service-worker 硬编码逻辑耦合
-  - storage 监听器也需要同步回退逻辑，否则用户清空 key 后按钮会错误禁用
----
-
-## 2026-06-25 22:55+0800 - US-002
-- 重写 `workspace/deepseek-websearch-extension/utils/search-format.js` 的 `formatSearchResults()`
-- 输出改为 DeepSeek-R1 官方英文网页搜索模板：英文系统指令 + [citation:X] 引用规则 + "Today's date is {current date}"
-- 每个结果使用 [webpage X begin]...[webpage X end] 块，内含 Title / URL / Content 字段
-- 保留末尾 `---` 分隔线 + 用户原始问题
-- 零结果 / null / undefined 继续返回现有中文本地化提示
-- 文件末尾添加 `globalThis.formatSearchResults = formatSearchResults;` 以支持独立 Node 验证
-- `npm run typecheck` 通过（exit code 0）
-- 一次性 Node 验证通过：单结果、空数组、null、undefined 全场景
-- **Files changed:** `workspace/deepseek-websearch-extension/utils/search-format.js`
-- **Learnings for future iterations:**
-  - 官方模板很长，但只需忠实复现关键结构（[webpage X begin/end] + 三字段 + citation 规则 + 日期）即可通过验收
-  - `globalThis` 暴露是 Manifest V3 内容脚本无模块系统时进行独立验证的轻量方案
+  - Manifest V3 content scripts run in an isolated JS world; to intercept DeepSeek's own `fetch`, the patch must be injected into the page's main world via a `<script>` tag.
+  - Pass results from the isolated content script to the main-world injected script using a `CustomEvent` (e.g. `ralph-web-search-results-ready`).
 ---
