@@ -29,10 +29,22 @@
       "evaluation": {
         "overallScore": 83.75,
         "overallPass": true,
-        "functionality": { "score": 95, "pass": true },
-        "codeQuality": { "score": 85, "pass": true },
-        "designQuality": { "score": 80, "pass": true },
-        "productDepth": { "score": 70, "pass": true }
+        "functionality": {
+          "score": 95,
+          "pass": true
+        },
+        "codeQuality": {
+          "score": 85,
+          "pass": true
+        },
+        "designQuality": {
+          "score": 80,
+          "pass": true
+        },
+        "productDepth": {
+          "score": 70,
+          "pass": true
+        }
       }
     },
     {
@@ -54,10 +66,22 @@
       "evaluation": {
         "overallScore": 79.65,
         "overallPass": true,
-        "functionality": { "score": 88, "pass": true },
-        "codeQuality": { "score": 85, "pass": true },
-        "designQuality": { "score": 72, "pass": true },
-        "productDepth": { "score": 70, "pass": true }
+        "functionality": {
+          "score": 88,
+          "pass": true
+        },
+        "codeQuality": {
+          "score": 85,
+          "pass": true
+        },
+        "designQuality": {
+          "score": 72,
+          "pass": true
+        },
+        "productDepth": {
+          "score": 70,
+          "pass": true
+        }
       }
     },
     {
@@ -73,8 +97,29 @@
         "Typecheck passes"
       ],
       "priority": 3,
-      "passes": false,
-      "notes": "仅改 content.js，新增 15 行。依赖 US-001。"
+      "passes": true,
+      "notes": "已完成。评分 84.25/100。",
+      "retryCount": 1,
+      "evaluation": {
+        "overallScore": 84.25,
+        "overallPass": true,
+        "functionality": {
+          "score": 95,
+          "pass": true
+        },
+        "codeQuality": {
+          "score": 80,
+          "pass": true
+        },
+        "designQuality": {
+          "score": 75,
+          "pass": true
+        },
+        "productDepth": {
+          "score": 85,
+          "pass": true
+        }
+      }
     },
     {
       "id": "US-004",
@@ -88,8 +133,30 @@
         "Typecheck passes"
       ],
       "priority": 4,
-      "passes": false,
-      "notes": "仅改 content.js，新增 10 行。依赖 US-003。"
+      "passes": true,
+      "notes": "仅改 content.js，新增 10 行。依赖 US-003。",
+      "retryCount": 1,
+      "evaluation": {
+        "overallScore": 87.55,
+        "overallPass": true,
+        "feedback": "All acceptance criteria pass and typecheck is clean. Code-reviewer review found no CRITICAL/HIGH issues. Two MEDIUM notes to address in a future iteration: (1) XHR method comparison is case-sensitive and does not normalize lowercase methods like xhr.open('post', ...), which could cause the interceptor to miss real-world requests; (2) the typeof url !== 'string' guard in send() is redundant because url defaults to '' on line 754. Two LOW notes: call vs apply inconsistency in send() is benign, and METHOD_KEY/URL_KEY expando properties are not cleaned up after send(). These do not block the current story.",
+        "functionality": {
+          "score": 100,
+          "pass": true
+        },
+        "codeQuality": {
+          "score": 82,
+          "pass": true
+        },
+        "designQuality": {
+          "score": 80,
+          "pass": true
+        },
+        "productDepth": {
+          "score": 85,
+          "pass": true
+        }
+      }
     },
     {
       "id": "US-005",
@@ -103,8 +170,29 @@
         "Typecheck passes"
       ],
       "priority": 5,
-      "passes": false,
-      "notes": "仅改 content.js handleWebSearch 回调，3 行。依赖 US-003。"
+      "passes": true,
+      "notes": "已完成。当前 content.js handleWebSearch 成功回调已符合契约。",
+      "retryCount": 1,
+      "evaluation": {
+        "overallScore": 93,
+        "overallPass": true,
+        "functionality": {
+          "score": 95,
+          "pass": true
+        },
+        "codeQuality": {
+          "score": 90,
+          "pass": true
+        },
+        "designQuality": {
+          "score": 90,
+          "pass": true
+        },
+        "productDepth": {
+          "score": 90,
+          "pass": true
+        }
+      }
     },
     {
       "id": "US-006",

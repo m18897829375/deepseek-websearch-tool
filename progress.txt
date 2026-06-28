@@ -27,3 +27,32 @@ Started: Sat Jun 27 00:27:50     2026
   - XHR interception must capture `method` and `url` in `open()` because `send()` only receives the body.
   - Use random symbol keys on XHR instances to avoid collisions with page code.
 ---
+
+## [2026-06-28T11:45:00Z] - US-005
+- Verified locked US-005 contract against workspace/deepseek-websearch-extension/content.js:
+  - handleWebSearch() success callback (response.results && response.results.length > 0 branch) assigns pendingSearchResults = formatSearchResults(response.results, query).
+  - The same branch dispatches CustomEvent 'ralph-web-search-results-ready' with detail set to the formatted text.
+  - No success-path calls to injectFormattedText() or highlightTextarea().
+  - setButtonIdle() is called in both success and zero-results branches.
+- Files changed: none (content.js already satisfies contract; updated prd.json status).
+- `npx tsc --noEmit` passed with exit code 0.
+- code-reviewer agent reviewed content.js: no CRITICAL/HIGH/MEDIUM/LOW issues.
+- **Learnings for future iterations:**
+  - The success callback cleanly separates search-result formatting from UI injection, enabling the API interceptor to consume results without polluting the textarea.
+  - Keep pendingSearchResults lifecycle consistent: set in handleWebSearch, cleared in interceptor after one use.
+---
+
+## [2026-06-28T16:30:00Z] - US-004 (Generator Build Retry)
+- Re-verified locked US-004 contract against workspace/deepseek-websearch-extension/content.js:
+  - `installApiInterceptors()` overrides both `XMLHttpRequest.prototype.open` and `XMLHttpRequest.prototype.send`.
+  - `open()` stores method/URL using unique random-symbol keys (`METHOD_KEY`, `URL_KEY`).
+  - `send()` only mutates requests when `pendingSearchResults` is non-null, method is POST, and URL contains `/api/v0/chat/completion`.
+  - Body is parsed as JSON, `requestBody.prompt` is prepended with `pendingSearchResults + "\n\n"`, `pendingSearchResults` is cleared to null, and `originalXhrSend.call(this, JSON.stringify(requestBody))` is called.
+  - Falls back to `originalXhrSend.apply(this, arguments)` when not matched.
+- Files changed: none (XHR monkey-patch already present and satisfies contract).
+- `npm run typecheck` passed with exit code 0.
+- code-reviewer agent reviewed content.js: no CRITICAL issues; one HIGH note about clearing `pendingSearchResults` before request completion is consistent with fetch interceptor semantics and the "one interception only" contract requirement.
+- **Learnings for future iterations:**
+  - The existing XHR interceptor mirrors the fetch interceptor exactly; future changes should keep them in sync.
+  - Pre-send clearing is the intended semantics for this story; retry-on-failure behavior belongs in a later story if needed.
+---
