@@ -56,3 +56,35 @@ Started: Sat Jun 27 00:27:50     2026
   - The existing XHR interceptor mirrors the fetch interceptor exactly; future changes should keep them in sync.
   - Pre-send clearing is the intended semantics for this story; retry-on-failure behavior belongs in a later story if needed.
 ---
+
+## [2026-06-29T21:00:00Z] - US-006
+- Implemented `clickDeepSeekSendButton()` in workspace/deepseek-websearch-extension/content.js:
+  - Locates the DeepSeek composer send button using the same stable selector strategy as OpenCLI clis/deepseek/send.js: textarea → toolbar container → last `div[role="button"]:not(.ds-toggle-button)` with an svg icon and `aria-disabled="false"`.
+  - Returns `true` when a candidate button is found and clicked, `false` otherwise.
+- Updated `handleWebSearch()` success callback:
+  - Sets `pendingSearchResults = formatSearchResults(...)` and dispatches the `ralph-web-search-results-ready` CustomEvent as before.
+  - Calls `setButtonIdle()` then `clickDeepSeekSendButton()`.
+  - Falls back to `injectFormattedText(formattedText)` + `highlightTextarea()` when the send button cannot be clicked.
+- Files changed: workspace/deepseek-websearch-extension/content.js (+52 lines).
+- `npx tsc --noEmit` passed with exit code 0.
+- code-reviewer agent reviewed content.js: no CRITICAL/HIGH/MEDIUM/LOW issues.
+- **Learnings for future iterations:**
+  - Keep auto-send fallback to textarea injection so users always see search results even if DeepSeek's DOM changes.
+  - Use `/** @type {HTMLElement | null} */` cast when `querySelectorAll` returns `Element` nodes but TypeScript needs `.click()`.
+---
+
+## [2026-06-29T23:50:00Z] - US-007
+- Performed Chrome end-to-end verification for the DeepSeek Web Search extension:
+  - Ran `npx tsc --noEmit` on workspace/deepseek-websearch-extension/ — passed with exit code 0.
+  - Verified Exa API key returns live search results (3 results for "latest AI agent frameworks 2026").
+  - Verified `formatSearchResults()` output contains [citation:X] placeholders and official [webpage X begin]...[webpage X end] blocks.
+  - Loaded the unpacked extension in Chrome via Playwright and captured the real chat.deepseek.com page.
+  - Full live-site E2E is blocked because chat.deepseek.com requires phone/SMS or WeChat QR login and no active session exists in this environment.
+- Files changed:
+  - workspace/deepseek-websearch-extension/workspace/deepseek-websearch-extension/test-page/index.html — added Expert mode radio selectors so the mock page can exercise the content script injection path in controlled testing.
+  - workspace/deepseek-websearch-extension/artifacts/us-007-verification.png — verification report screenshot documenting verified items and the login blocker.
+- Committed: `feat: US-007 - Chrome End-to-End Debugging Verification`.
+- **Learnings for future iterations:**
+  - Playwright-driven Chrome extension E2E on third-party authenticated sites is limited by login walls; keep verification scripts and a controlled mock page as fallback.
+  - The test-page mock must mirror the real site's Expert-mode DOM (div[role="radio"]) for the content script's `isExpertMode()` guard to allow button injection.
+---
