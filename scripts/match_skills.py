@@ -144,6 +144,7 @@ def search_by_name(name, idx):
 
 
 def rebuild():
+
     print("重建 match-index.json ...", file=sys.stderr)
     r = subprocess.run(
         [sys.executable, str(BASE / "scripts" / "build_match_index.py")],
@@ -203,6 +204,19 @@ def main():
             if r.get('description_preview'):
                 print(f"    {r['description_preview']}")
             print()
+
+    # 写入搜索结果日志（供 analyze-tool-usage.sh 统计）
+    ralph_dir = BASE / ".ralph"
+    if ralph_dir.exists() and results:
+        import datetime as dt
+        log_entry = {
+            "ts": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "script": "match_skills",
+            "query": args.query or args.name,
+            "matched": [r["name"] for r in results[:args.top_k]],
+        }
+        with open(ralph_dir / "search-results.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
