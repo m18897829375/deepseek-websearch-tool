@@ -421,6 +421,50 @@ function highlightTextarea() {
   }, 600);
 }
 
+// === Send Button Click ===
+
+/**
+ * Locate and click DeepSeek's native composer send button.
+ *
+ * Mirrors the selector logic from OpenCLI clis/deepseek/send.js: the send
+ * button is the last div[role="button"] inside the textarea's toolbar that
+ * is NOT a .ds-toggle-button. It must have an svg icon and aria-disabled="false".
+ *
+ * @returns {boolean} true if a candidate button was found and clicked, false otherwise
+ */
+function clickDeepSeekSendButton() {
+  var textarea = findTextarea();
+  if (!textarea) {
+    return false;
+  }
+
+  var container = textarea.parentElement;
+  while (container && container !== document.body) {
+    if (container.querySelector('div[role="button"]')) {
+      break;
+    }
+    container = container.parentElement;
+  }
+
+  if (!container || container === document.body) {
+    return false;
+  }
+
+  var buttons = container.querySelectorAll('div[role="button"]:not(.ds-toggle-button)');
+  var sendButton = /** @type {HTMLElement | null} */ (buttons[buttons.length - 1]);
+
+  if (!sendButton || sendButton.querySelectorAll('svg').length === 0) {
+    return false;
+  }
+
+  if (sendButton.getAttribute('aria-disabled') !== 'false') {
+    return false;
+  }
+
+  sendButton.click();
+  return true;
+}
+
 // === Search Handler ===
 
 /**
@@ -500,6 +544,14 @@ function handleWebSearch() {
           detail: formattedText,
         }));
         setButtonIdle();
+
+        // Try to auto-send. If the native send button cannot be activated,
+        // fall back to the legacy textarea injection so the user still sees
+        // the search results.
+        if (!clickDeepSeekSendButton()) {
+          injectFormattedText(formattedText);
+          highlightTextarea();
+        }
       } else {
         // Zero results — restore idle (not an error)
         setButtonIdle();
