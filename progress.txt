@@ -33,6 +33,32 @@ Started: Wed Jul  8 23:10:44     2026
   - Extracting citation-link helpers keeps functions under the 50-line project limit and improves testability.
 ---
 
+## 2026-07-10 14:00 - US-003 Citation 可点击跳转到对应网页 — Retry 2 (QA round 2/3)
+- What was fixed (per evaluation feedback):
+  - Added `normalizeCitationUrl(url)` helper to validate and normalize URLs using `new URL()`; only `http:` and `https:` schemes are accepted. Rejects `javascript:`, `data:`, `blob:`, invalid URLs, and empty strings to eliminate XSS vector.
+  - `storeCitationMap()` now resets `processedCitationNodes = new WeakSet()` at the start of every new search result set, allowing fresh DOM text nodes to be relinked after a new search.
+  - `buildCitationFragment()` now tracks every newly created text node in `processedCitationNodes` before appending it to the fragment, preventing duplicate processing of leftover text nodes.
+  - Moved `CITATION_REGEX` to module level and reset `lastIndex` before each use to avoid regex recompilation and sticky state.
+  - `clearTimers()` now clears `citationProcessTimer` in addition to `reinsertTimer` and `errorRevertTimer`, preventing pending debounce timers from firing after teardown.
+- Files changed:
+  - `workspace/deepseek-websearch-extension/content.js`
+  - `workspace/deepseek-websearch-extension/scripts/us-003-verify.js` (added URL validation and WeakSet reset assertions)
+- Verification:
+  - `npx tsc --noEmit` in `workspace/deepseek-websearch-extension` passes (exit 0).
+  - `node scripts/us-003-verify.js` passes all 28 assertions including new URL validation and WeakSet reset cases.
+  - `node scripts/us-003-playwright-verify.js` passes: link rendered in Chromium with correct href/text/target/rel.
+- Subagent review:
+  - `code-reviewer`: APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW issues.
+  - `security-reviewer`: APPROVE — URL validation, WeakSet reset, and timer cleanup all pass. Non-blocking note: pre-existing `console.log` at content.js:201 belongs to US-002 scope and is not addressed here.
+- [BM25] skills=(none new), cli=(npx tsc, node, opencli playwright)
+- [SELF-CHECK]: typecheck ✓, JSDOM ✓, Playwright ✓, code-review subagent ✓, security-reviewer subagent ✓
+- [SCOPE]: Only `content.js` and `scripts/us-003-verify.js` modified; all changes within US-003 scope.
+- **Learnings for future iterations:**
+  - Any URL from external APIs assigned to `href` must be parsed and scheme-restricted; `javascript:` and `data:` URLs are active XSS vectors in the page origin.
+  - WeakSets used for DOM deduplication must be reset when the underlying data source changes, otherwise stale nodes block relinking.
+  - New text nodes created during DOM replacement should be added to the deduplication WeakSet to prevent re-processing them in future scans.
+---
+
 ## 2026-07-08 23:55 - US-001 智能搜索按钮状态持久化（方案D：onElementRemoval 即刻重插）
 - What was implemented:
   - Refactored workspace/deepseek-websearch-extension/content.js to follow smart-search-button-design.md.

@@ -93,6 +93,16 @@ var processedCitationNodes = new WeakSet();
 /** @type {ReturnType<typeof setTimeout> | null} Timer handle for debounced citation processing. */
 var citationProcessTimer = null;
 
+// === Citation Regex ===
+
+/**
+ * Global regex for matching [citation:N] markers.
+ * Declared at module level to avoid recompilation per call.
+ * Reset lastIndex before each use to avoid sticky state issues.
+ * @type {RegExp}
+ */
+var CITATION_REGEX = /\[citation:(\d+)\]/g;
+
 // === SVG Icons ===
 
 /**
@@ -353,6 +363,10 @@ function clearTimers() {
     clearTimeout(errorRevertTimer);
     errorRevertTimer = null;
   }
+  if (citationProcessTimer) {
+    clearTimeout(citationProcessTimer);
+    citationProcessTimer = null;
+  }
 }
 
 /**
@@ -555,23 +569,57 @@ function updateButtonState() {
 // === Citation Linking ===
 
 /**
+ * Validate and normalize a citation URL.
+ * Only http: and https: schemes are allowed to prevent XSS via
+ * javascript:, data:, blob:, etc. in anchor href.
+ *
+ * @param {string} url
+ * @returns {string | null} the normalized URL if valid, otherwise null
+ */
+function normalizeCitationUrl(url) {
+  if (!url || typeof url !== 'string') {
+    return null;
+  }
+
+  try {
+    var parsed = new URL(url);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch (error) {
+    // Invalid URL — fall through to return null
+  }
+
+  return null;
+}
+
+/**
  * Store search results for later citation link resolution.
  * Results[i] corresponds to citation number i+1.
+ * Resets processedCitationNodes so a fresh result set can relink DOM text.
  *
  * @param {Array<{ title: string, url: string, text: string }> | null | undefined} results
  */
 function storeCitationMap(results) {
   lastSearchResults = results || null;
 
+  // New search result set means old DOM nodes may need relinking.
+  processedCitationNodes = new WeakSet();
   citationUrlMap = {};
+
   if (!Array.isArray(results)) {
     return;
   }
 
   for (var i = 0; i < results.length; i++) {
     var result = results[i];
-    if (result && typeof result.url === 'string' && result.url) {
-      citationUrlMap[String(i + 1)] = result.url;
+    if (!result) {
+      continue;
+    }
+
+    var normalizedUrl = normalizeCitationUrl(result.url);
+    if (normalizedUrl) {
+      citationUrlMap[String(i + 1)] = normalizedUrl;
     }
   }
 }
@@ -615,13 +663,13 @@ function shouldProcessCitationNode(node) {
 /**
  * Build a document fragment for a text node by replacing all [citation:N]
  * markers with the corresponding anchor links (or preserving the marker
- * when no URL is available).
+ * when no URL is available or the URL is invalid).
  *
  * @param {string} nodeValue
  * @returns {DocumentFragment}
  */
 function buildCitationFragment(nodeValue) {
-  var CITATION_REGEX = /\[citation:(\d+)\]/g;
+  CITATION_REGEX.lastIndex = 0;
   var fragment = document.createDocumentFragment();
   var lastIndex = 0;
   var match;
@@ -632,7 +680,9 @@ function buildCitationFragment(nodeValue) {
 
     var beforeText = nodeValue.slice(lastIndex, match.index);
     if (beforeText) {
-      fragment.appendChild(document.createTextNode(beforeText));
+      var beforeNode = document.createTextNode(beforeText);
+      processedCitationNodes.add(beforeNode);
+      fragment.appendChild(beforeNode);
     }
 
     if (url) {
@@ -648,8 +698,10 @@ function buildCitationFragment(nodeValue) {
       link.style.fontWeight = '500';
       fragment.appendChild(link);
     } else {
-      // URL not found — keep the original marker text
-      fragment.appendChild(document.createTextNode(match[0]));
+      // URL not found or invalid — keep the original marker text
+      var markerNode = document.createTextNode(match[0]);
+      processedCitationNodes.add(markerNode);
+      fragment.appendChild(markerNode);
     }
 
     lastIndex = match.index + match[0].length;
@@ -657,7 +709,9 @@ function buildCitationFragment(nodeValue) {
 
   var afterText = nodeValue.slice(lastIndex);
   if (afterText) {
-    fragment.appendChild(document.createTextNode(afterText));
+    var afterNode = document.createTextNode(afterText);
+    processedCitationNodes.add(afterNode);
+    fragment.appendChild(afterNode);
   }
 
   return fragment;

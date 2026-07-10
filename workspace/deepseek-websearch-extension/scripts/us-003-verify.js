@@ -82,6 +82,48 @@ const mockResults = [
   assertEqual(window.citationUrlMap['2'], 'https://example.com/2', 'citationUrlMap[2] maps to second URL');
 }
 
+// 1b. storeCitationMap rejects non-http(s) URLs
+{
+  const { window } = createPage(`
+    <html><body></body></html>
+  `);
+  window.storeCitationMap([
+    { title: 'Bad', url: 'javascript:alert(1)', text: 'xss' },
+    { title: 'Bad', url: 'data:text/html,<script>alert(1)</script>', text: 'xss' },
+    { title: 'Bad', url: '', text: 'empty' },
+    { title: 'Bad', url: 'not-a-url', text: 'invalid' },
+    { title: 'Good', url: 'https://safe.example.com', text: 'safe' },
+  ]);
+
+  assertEqual(window.citationUrlMap['1'], undefined, 'javascript: URL is rejected');
+  assertEqual(window.citationUrlMap['2'], undefined, 'data: URL is rejected');
+  assertEqual(window.citationUrlMap['3'], undefined, 'empty URL is rejected');
+  assertEqual(window.citationUrlMap['4'], undefined, 'invalid URL is rejected');
+  assertEqual(window.citationUrlMap['5'], 'https://safe.example.com/', 'https URL is stored and normalized');
+}
+
+// 1c. storeCitationMap resets processedCitationNodes so stale nodes can be relinked
+{
+  const { document } = createPage(`
+    <html><body><div id="reply"><p>[citation:1]</p></div></body></html>
+  `);
+  window.storeCitationMap(mockResults);
+  window.processCitationLinks(document.getElementById('reply'));
+  assertEqual(document.querySelectorAll('a[data-citation-link]').length, 1, 'first result set links once');
+  assertEqual(document.querySelector('a[data-citation-link]').href, 'https://example.com/1', 'first link uses first result URL');
+
+  // Simulate the original text node being re-inserted (e.g. new AI reply render).
+  const reply = document.getElementById('reply');
+  reply.innerHTML = '<p>[citation:1]</p>';
+
+  window.storeCitationMap([
+    { title: 'Updated', url: 'https://updated.example.com', text: 'updated' },
+  ]);
+  window.processCitationLinks(reply);
+  assertEqual(document.querySelectorAll('a[data-citation-link]').length, 1, 'after reset and re-render, node is relinked');
+  assertEqual(document.querySelector('a[data-citation-link]').href, 'https://updated.example.com/', 'href reflects new result set');
+}
+
 // 2. processCitationLinks replaces [citation:N] with anchor links
 {
   const { document } = createPage(`
