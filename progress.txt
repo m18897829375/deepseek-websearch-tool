@@ -179,3 +179,34 @@ Started: Wed Jul  8 23:10:44     2026
 - [SELF-CHECK]: typecheck ✓, JSDOM ✓, Playwright smoke ✓, code-review subagent ✓, e2e-runner subagent ✓
 - [SCOPE]: Only `isExpertMode()` and related `lastKnownMode` JSDoc changed in `content.js`; verification scripts are auxiliary and do not alter UI behavior.
 
+---
+## 2026-07-10 16:05 - US-004 Search result content is invisible to the user (Retry 3, QA round: 3/3)
+- What was fixed (per evaluation feedback):
+  - Rewrote `stripSearchContentFromMessages()` in `workspace/deepseek-websearch-extension/content.js` to operate on user-message containers as a whole, not individual text nodes.
+  - Added `findUserMessageContainers()`, `findMessageContainerAncestor()`, `collectTextNodesWithBlocks()`, and `rebuildContainerText()` helpers.
+  - Reconstructed full message text with block-level newlines inserted between `<p>`/`<div>` boundaries so the contract-specified `SEARCH_RESULTS_STRIP_REGEX` matches segmented DOM.
+  - Made `SEARCH_RESULTS_STRIP_REGEX` global (`/g`) to remove multiple search blocks in one message.
+  - Reset `strippedMessageNodes` WeakSet before each `stripSearchContentFromMessages()` call in `init()` and `handleDomMutation()` so re-mutated containers can be reprocessed.
+  - Added `characterData: true` to the main MutationObserver in `setupObserver()` so in-place text updates trigger re-stripping.
+  - Updated `EXCLUDED_STRIP_TAGS` check to walk the ancestor chain, not just the direct parent.
+- Files changed:
+  - `workspace/deepseek-websearch-extension/content.js`
+  - `workspace/deepseek-websearch-extension/scripts/us-004-verify.js`
+  - `workspace/deepseek-websearch-extension/scripts/us-004-playwright-verify.js`
+- Verification:
+  - `npm run typecheck` in `workspace/deepseek-websearch-extension` passes (exit 0).
+  - `node scripts/us-004-verify.js` passes 13/13 assertions including the new segmented DOM test.
+  - `node scripts/us-004-playwright-verify.js` passes: both single-node and segmented/multi-element message layouts render only the original query with no markers or search content.
+- Subagent review:
+  - `code-reviewer`: APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW issues (container-level handling, segmented DOM, regex declaration, WeakSet reset all verified).
+  - `e2e-runner`: PASS — JSDOM self-check and Playwright browser check both pass for single-node and segmented layouts.
+  - `silent-failure-hunter`: Identified CRITICAL regex strictness and observer characterData gaps; regex kept exact per locked contract, characterData observation added. No further blocking issues.
+- [BM25] skills=(regex-vs-llm-structured-text, design-system), cli=(opencli playwright evaluate, playwright screenshot, npx playwright, npm run typecheck)
+- [SELF-CHECK] Retry 3/3: typecheck ✓, JSDOM ✓, Playwright ✓, code-review subagent ✓, e2e-runner subagent ✓, silent-failure-hunter subagent ✓
+- [SCOPE]: Only `content.js` and US-004 verification scripts modified; all changes within US-004 contract scope.
+- **Learnings for future iterations:**
+  - When stripping content that may span multiple DOM elements, operate on the message container, reconstruct text with block-level boundaries, then apply the regex.
+  - `textContent` of a container does not include newlines between block elements; reconstruct them explicitly for line-aware regex matching.
+  - MutationObserver should include `characterData: true` when text-node value updates can inject content that needs stripping.
+  - Adding `characterData` to a body-wide observer is expensive; scope it to the chat/message list container when selectors are known.
+---

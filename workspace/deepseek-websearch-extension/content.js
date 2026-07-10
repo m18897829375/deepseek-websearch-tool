@@ -72,14 +72,16 @@ var buttonRemovalObserver = null;
  * Regex that matches the injected search-results block in user messages.
  * Captures everything from [SEARCH_RESULTS_BEGIN] through [SEARCH_RESULTS_END]
  * and the trailing '---' separator, so only the original user query remains.
+ * Global so multiple blocks in one message are all removed.
  * @type {RegExp}
  */
-var SEARCH_RESULTS_STRIP_REGEX = /\[SEARCH_RESULTS_BEGIN\][\s\S]*?\[SEARCH_RESULTS_END\]\s*\n---\s*\n?/;
+var SEARCH_RESULTS_STRIP_REGEX = /\[SEARCH_RESULTS_BEGIN\][\s\S]*?\[SEARCH_RESULTS_END\]\s*\n---\s*\n?/g;
 
 /**
- * Tracks text nodes that have already been stripped of search-result content.
- * WeakSet allows GC once nodes are removed from the DOM.
- * @type {WeakSet<Text>}
+ * Tracks user-message containers that have already been stripped of search-result content.
+ * WeakSet allows GC once containers are removed from the DOM. Reset on DOM mutations
+ * so React re-rendered messages can be reprocessed.
+ * @type {WeakSet<HTMLElement>}
  */
 var strippedMessageNodes = new WeakSet();
 
@@ -839,20 +841,54 @@ function scheduleCitationProcessing() {
 }
 
 /**
- * Strip injected search-result blocks from user message text nodes.
- * Uses a TreeWalker to traverse text nodes under the given root, skipping
- * SCRIPT and STYLE elements, and removes everything from [SEARCH_RESULTS_BEGIN]
- * through the trailing '---' separator while preserving the original user query.
- *
- * @param {HTMLElement | null} rootElement
+ * Tags whose text should never be stripped.
+ * @type {Record<string, boolean>}
  */
-function stripSearchContentFromMessages(rootElement) {
-  if (!rootElement) {
-    return;
+var EXCLUDED_STRIP_TAGS = {
+  SCRIPT: true,
+  STYLE: true,
+};
+
+/**
+ * Find possible user-message containers in the DeepSeek DOM.
+ * Uses known selectors first; falls back to a generic scan of text nodes that
+ * contain [SEARCH_RESULTS_BEGIN]. DeepSeek's selectors are not stable, so the
+ * fallback keeps the feature working when the exact markup changes.
+ *
+ * @returns {HTMLElement[]}
+ */
+function findUserMessageContainers() {
+  /** @type {HTMLElement[]} */
+  var containers = [];
+
+  // Known DeepSeek user-message selectors (best-effort, may change).
+  var selectors = [
+    '[data-testid="user-message"]',
+    '[data-message-role="user"]',
+    '[role="user"]',
+    '.ds-chat-message-user',
+    '.ds-chat-message[data-role="user"]',
+    '.message-list > [data-role="user"]',
+  ];
+
+  for (var i = 0; i < selectors.length; i++) {
+    try {
+      var nodes = document.querySelectorAll(selectors[i]);
+      for (var j = 0; j < nodes.length; j++) {
+        containers.push(/** @type {HTMLElement} */ (nodes[j]));
+      }
+      if (containers.length > 0) {
+        return containers;
+      }
+    } catch (error) {
+      // Invalid selector for this document — continue to fallback.
+    }
   }
 
+  // Fallback: scan all text nodes for [SEARCH_RESULTS_BEGIN] and use their
+  // nearest common block ancestor as the message container.
   var walker = document.createTreeWalker(
-    rootElement,
+    document.body,
     NodeFilter.SHOW_TEXT,
     {
       /**
@@ -864,21 +900,143 @@ function stripSearchContentFromMessages(rootElement) {
         if (!parent) {
           return NodeFilter.FILTER_SKIP;
         }
-
         var tagName = parent.tagName.toUpperCase();
-        if (tagName === 'SCRIPT' || tagName === 'STYLE') {
+        if (EXCLUDED_STRIP_TAGS[tagName]) {
           return NodeFilter.FILTER_SKIP;
         }
-
-        if (strippedMessageNodes.has(/** @type {Text} */ (node))) {
-          return NodeFilter.FILTER_SKIP;
-        }
-
         var text = node.nodeValue || '';
-        if (text.indexOf('[SEARCH_RESULTS_BEGIN]') === -1) {
+        return text.indexOf('[SEARCH_RESULTS_BEGIN]') !== -1
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP;
+      },
+    }
+  );
+
+  /** @type {Set<HTMLElement>} */
+  var seen = new Set();
+  /** @type {Text | null} */
+  var currentNode = /** @type {Text | null} */ (walker.nextNode());
+  while (currentNode) {
+    var parent = currentNode.parentElement;
+    if (parent) {
+      var container = findMessageContainerAncestor(parent);
+      if (container && !seen.has(container)) {
+        seen.add(container);
+        containers.push(container);
+      }
+    }
+    currentNode = /** @type {Text | null} */ (walker.nextNode());
+  }
+
+  return containers;
+}
+
+/**
+ * Find a reasonable block-level ancestor for a text node to treat as a message.
+ * Prefers elements with role/listitem semantics, then section/article/div.
+ *
+ * @param {HTMLElement} element
+ * @returns {HTMLElement | null}
+ */
+function findMessageContainerAncestor(element) {
+  /** @type {HTMLElement | null} */
+  var candidate = element;
+  while (candidate && candidate !== document.body) {
+    var tagName = candidate.tagName.toUpperCase();
+    if (tagName === 'DIV' || tagName === 'SECTION' || tagName === 'ARTICLE' || tagName === 'LI') {
+      return candidate;
+    }
+    candidate = candidate.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Block-level tags that create a line break in rendered text.
+ * Used to reconstruct readable text with newlines between block elements,
+ * so the contract-specified strip regex can match across segmented DOM.
+ * @type {Record<string, boolean>}
+ */
+var BLOCK_LEVEL_TAGS = {
+  P: true,
+  DIV: true,
+  SECTION: true,
+  ARTICLE: true,
+  LI: true,
+  BLOCKQUOTE: true,
+  H1: true,
+  H2: true,
+  H3: true,
+  H4: true,
+  H5: true,
+  H6: true,
+  UL: true,
+  OL: true,
+  PRE: true,
+  HR: true,
+};
+
+/**
+ * Find the nearest block-level ancestor for an element.
+ * Returns the element itself if it is block-level, otherwise walks up the tree.
+ *
+ * @param {HTMLElement | null} element
+ * @returns {HTMLElement | null}
+ */
+function getBlockAncestor(element) {
+  var candidate = element;
+  while (candidate && candidate !== document.body) {
+    if (BLOCK_LEVEL_TAGS[candidate.tagName.toUpperCase()]) {
+      return candidate;
+    }
+    candidate = candidate.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Determine whether a node is inside a tag whose text should never be stripped.
+ * Walks up the ancestor chain so inline wrappers (e.g. <span> inside <pre>)
+ * are still excluded.
+ *
+ * @param {Node} node
+ * @param {HTMLElement} container
+ * @returns {boolean}
+ */
+function isInsideExcludedStripTag(node, container) {
+  var parent = node.parentElement;
+  while (parent && parent !== container) {
+    if (EXCLUDED_STRIP_TAGS[parent.tagName.toUpperCase()]) {
+      return true;
+    }
+    parent = parent.parentElement;
+  }
+  return false;
+}
+
+/**
+ * Collect all text nodes under a container, excluding SCRIPT/STYLE descendants,
+ * and record the nearest block-level ancestor for each node so callers can
+ * reconstruct block-aware text (e.g., inserting newlines between paragraphs).
+ *
+ * @param {HTMLElement} container
+ * @returns {Array<{ node: Text, block: HTMLElement | null }>}
+ */
+function collectTextNodesWithBlocks(container) {
+  /** @type {Array<{ node: Text, block: HTMLElement | null }>} */
+  var items = [];
+  var walker = document.createTreeWalker(
+    container,
+    NodeFilter.SHOW_TEXT,
+    {
+      /**
+       * @param {Node} node
+       * @returns {number}
+       */
+      acceptNode: function (node) {
+        if (isInsideExcludedStripTag(node, container)) {
           return NodeFilter.FILTER_SKIP;
         }
-
         return NodeFilter.FILTER_ACCEPT;
       },
     }
@@ -887,12 +1045,99 @@ function stripSearchContentFromMessages(rootElement) {
   /** @type {Text | null} */
   var currentNode = /** @type {Text | null} */ (walker.nextNode());
   while (currentNode) {
-    var nodeValue = currentNode.nodeValue || '';
-    if (SEARCH_RESULTS_STRIP_REGEX.test(nodeValue)) {
-      currentNode.nodeValue = nodeValue.replace(SEARCH_RESULTS_STRIP_REGEX, '');
-      strippedMessageNodes.add(currentNode);
-    }
+    var parent = currentNode.parentElement;
+    var block = parent ? getBlockAncestor(parent) : null;
+    items.push({
+      node: /** @type {Text} */ (currentNode),
+      block: block,
+    });
     currentNode = /** @type {Text | null} */ (walker.nextNode());
+  }
+  return items;
+}
+
+/**
+ * Rebuild the full text of a container, inserting newlines between text nodes
+ * that are separated by block-level elements. This matches browser innerText
+ * behavior closely enough for the contract-specified strip regex to work.
+ *
+ * @param {Array<{ node: Text, block: HTMLElement | null }>} items
+ * @returns {string}
+ */
+function rebuildContainerText(items) {
+  /** @type {string[]} */
+  var parts = [];
+  /** @type {HTMLElement | null} */
+  var lastBlock = null;
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    var block = item.block;
+    if (i > 0 && block && block !== lastBlock) {
+      parts.push('\n');
+    }
+    parts.push(item.node.nodeValue || '');
+    lastBlock = block;
+  }
+  return parts.join('');
+}
+
+/**
+ * Strip injected search-result blocks from a single user-message container.
+ * Works on segmented DOM: text may be split across <p> elements, spans, etc.
+ * Rebuilds the full message text with block-level newlines, applies
+ * SEARCH_RESULTS_STRIP_REGEX, and replaces the container content with a single
+ * text node containing the cleaned text. Does nothing if no marker is present.
+ *
+ * @param {HTMLElement} container
+ */
+function stripSearchContentFromContainer(container) {
+  if (strippedMessageNodes.has(/** @type {any} */ (container))) {
+    return;
+  }
+
+  var items = collectTextNodesWithBlocks(container);
+  if (items.length === 0) {
+    return;
+  }
+
+  var fullText = rebuildContainerText(items);
+
+  if (fullText.indexOf('[SEARCH_RESULTS_BEGIN]') === -1) {
+    return;
+  }
+
+  SEARCH_RESULTS_STRIP_REGEX.lastIndex = 0;
+  var cleanedText = fullText.replace(SEARCH_RESULTS_STRIP_REGEX, '');
+  if (cleanedText === fullText) {
+    return;
+  }
+
+  // Trim trailing whitespace left by the separator removal.
+  cleanedText = cleanedText.replace(/\s+$/, '');
+
+  // Replace container content with the cleaned text.
+  container.textContent = '';
+  var newNode = document.createTextNode(cleanedText);
+  container.appendChild(newNode);
+  strippedMessageNodes.add(/** @type {any} */ (container));
+}
+
+/**
+ * Strip injected search-result blocks from user message text.
+ * Operates on user-message containers as a whole, so it handles segmented
+ * DOM layouts where [SEARCH_RESULTS_BEGIN]...[SEARCH_RESULTS_END] and the
+ * trailing '---' span multiple elements (e.g., multiple <p> tags).
+ *
+ * @param {HTMLElement | null} rootElement
+ */
+function stripSearchContentFromMessages(rootElement) {
+  if (!rootElement) {
+    return;
+  }
+
+  var containers = findUserMessageContainers();
+  for (var i = 0; i < containers.length; i++) {
+    stripSearchContentFromContainer(containers[i]);
   }
 }
 
@@ -1108,6 +1353,7 @@ function handleDomMutation() {
         }
       }
       scheduleCitationProcessing();
+      strippedMessageNodes = new WeakSet();
       stripSearchContentFromMessages(document.body);
     }, 300);
   } else {
@@ -1123,6 +1369,7 @@ function handleDomMutation() {
         removeButton();
       }
       scheduleCitationProcessing();
+      strippedMessageNodes = new WeakSet();
       stripSearchContentFromMessages(document.body);
     }, 300);
   }
@@ -1143,6 +1390,7 @@ function setupObserver() {
   observer.observe(document.body, {
     childList: true,
     subtree: true,
+    characterData: true,
   });
 }
 
@@ -1256,6 +1504,7 @@ function init() {
   window.addEventListener('beforeunload', teardown);
   checkApiKeyStatus();
   scheduleCitationProcessing();
+  strippedMessageNodes = new WeakSet();
   stripSearchContentFromMessages(document.body);
 }
 
