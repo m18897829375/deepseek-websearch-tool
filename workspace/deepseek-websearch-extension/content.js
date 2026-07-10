@@ -66,6 +66,33 @@ var lastKnownMode = null;
 /** @type {MutationObserver | null} Observes the button parent to reinsert the button when removed. */
 var buttonRemovalObserver = null;
 
+// === Citation Linking State ===
+
+/**
+ * Stores the most recent successful web search results.
+ * Index N-1 corresponds to citation N (1-based) used by DeepSeek replies.
+ * @type {Array<{ title: string, url: string, text: string }> | null}
+ */
+var lastSearchResults = null;
+
+/**
+ * Maps citation number (1-based, stored as string) to its result URL.
+ * Populated by storeCitationMap() and consumed by processCitationLinks().
+ * @type {Record<string, string>}
+ */
+var citationUrlMap = {};
+
+/**
+ * Tracks text nodes that have already been scanned for citation markers
+ * so they are not processed more than once. WeakSet allows GC once nodes
+ * are removed from the DOM.
+ * @type {WeakSet<Text>}
+ */
+var processedCitationNodes = new WeakSet();
+
+/** @type {ReturnType<typeof setTimeout> | null} Timer handle for debounced citation processing. */
+var citationProcessTimer = null;
+
 // === SVG Icons ===
 
 /**
@@ -525,6 +552,190 @@ function updateButtonState() {
   }
 }
 
+// === Citation Linking ===
+
+/**
+ * Store search results for later citation link resolution.
+ * Results[i] corresponds to citation number i+1.
+ *
+ * @param {Array<{ title: string, url: string, text: string }> | null | undefined} results
+ */
+function storeCitationMap(results) {
+  lastSearchResults = results || null;
+
+  citationUrlMap = {};
+  if (!Array.isArray(results)) {
+    return;
+  }
+
+  for (var i = 0; i < results.length; i++) {
+    var result = results[i];
+    if (result && typeof result.url === 'string' && result.url) {
+      citationUrlMap[String(i + 1)] = result.url;
+    }
+  }
+}
+
+/**
+ * Tag names whose text contents should never be turned into citation links.
+ * @type {Record<string, boolean>}
+ */
+var EXCLUDED_CITATION_TAGS = {
+  SCRIPT: true,
+  STYLE: true,
+  CODE: true,
+  PRE: true,
+  A: true,
+};
+
+/**
+ * Decide whether a text node should be considered for citation replacement.
+ *
+ * @param {Text} node
+ * @returns {boolean}
+ */
+function shouldProcessCitationNode(node) {
+  var parent = node.parentElement;
+  if (!parent) {
+    return false;
+  }
+
+  if (EXCLUDED_CITATION_TAGS[parent.tagName.toUpperCase()]) {
+    return false;
+  }
+
+  if (processedCitationNodes.has(node)) {
+    return false;
+  }
+
+  var text = node.nodeValue || '';
+  return text.indexOf('[citation:') !== -1;
+}
+
+/**
+ * Build a document fragment for a text node by replacing all [citation:N]
+ * markers with the corresponding anchor links (or preserving the marker
+ * when no URL is available).
+ *
+ * @param {string} nodeValue
+ * @returns {DocumentFragment}
+ */
+function buildCitationFragment(nodeValue) {
+  var CITATION_REGEX = /\[citation:(\d+)\]/g;
+  var fragment = document.createDocumentFragment();
+  var lastIndex = 0;
+  var match;
+
+  while ((match = CITATION_REGEX.exec(nodeValue)) !== null) {
+    var citationNumber = match[1];
+    var url = citationUrlMap[citationNumber];
+
+    var beforeText = nodeValue.slice(lastIndex, match.index);
+    if (beforeText) {
+      fragment.appendChild(document.createTextNode(beforeText));
+    }
+
+    if (url) {
+      var link = document.createElement('a');
+      link.href = url;
+      link.textContent = '[' + citationNumber + ']';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('data-citation-link', '');
+      link.style.color = '#5b6cf9';
+      link.style.textDecoration = 'none';
+      link.style.cursor = 'pointer';
+      link.style.fontWeight = '500';
+      fragment.appendChild(link);
+    } else {
+      // URL not found — keep the original marker text
+      fragment.appendChild(document.createTextNode(match[0]));
+    }
+
+    lastIndex = match.index + match[0].length;
+  }
+
+  var afterText = nodeValue.slice(lastIndex);
+  if (afterText) {
+    fragment.appendChild(document.createTextNode(afterText));
+  }
+
+  return fragment;
+}
+
+/**
+ * Replace a single text node's citation markers with anchor links.
+ *
+ * @param {Text} node
+ */
+function replaceCitationNode(node) {
+  var nodeValue = node.nodeValue || '';
+  var fragment = buildCitationFragment(nodeValue);
+  var parent = node.parentElement;
+  if (parent) {
+    parent.replaceChild(fragment, node);
+  }
+  processedCitationNodes.add(node);
+}
+
+/**
+ * Replace [citation:N] markers in text nodes with clickable anchor links.
+ * Uses a TreeWalker to traverse only text nodes, skipping script/style/code
+ * and already-processed nodes. Nodes are collected first so DOM mutations do
+ * not disturb the walker.
+ *
+ * @param {HTMLElement} rootElement
+ */
+function processCitationLinks(rootElement) {
+  if (!rootElement) {
+    return;
+  }
+
+  var walker = document.createTreeWalker(
+    rootElement,
+    NodeFilter.SHOW_TEXT,
+    {
+      /**
+       * @param {Node} node
+       * @returns {number}
+       */
+      acceptNode: function (node) {
+        return shouldProcessCitationNode(/** @type {Text} */ (node))
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP;
+      },
+    }
+  );
+
+  /** @type {Text[]} */
+  var candidates = [];
+  /** @type {Text | null} */
+  var currentNode = /** @type {Text | null} */ (walker.nextNode());
+  while (currentNode) {
+    candidates.push(/** @type {Text} */ (currentNode));
+    currentNode = /** @type {Text | null} */ (walker.nextNode());
+  }
+
+  for (var i = 0; i < candidates.length; i++) {
+    replaceCitationNode(candidates[i]);
+  }
+}
+
+/**
+ * Debounce citation processing for 300ms and then scan the whole document body.
+ * Cancels any pending timer to avoid overlapping runs during rapid DOM mutations.
+ */
+function scheduleCitationProcessing() {
+  if (citationProcessTimer) {
+    clearTimeout(citationProcessTimer);
+  }
+
+  citationProcessTimer = setTimeout(function () {
+    citationProcessTimer = null;
+    processCitationLinks(document.body);
+  }, 300);
+}
+
 // === Search Handler ===
 
 /**
@@ -609,11 +820,14 @@ function handleWebSearch(query) {
 
         if (response.results && response.results.length > 0) {
           var formattedText = formatSearchResults(response.results, searchQuery);
+          storeCitationMap(response.results);
           document.dispatchEvent(new CustomEvent('ralph-web-search-results-ready', {
             detail: formattedText,
           }));
           setButtonIdle();
         } else {
+          // Zero results - still clear the previous map so stale citations don't link to old URLs
+          storeCitationMap([]);
           // Zero results - dispatch an empty ready event so the interceptor
           // releases the original request immediately, unchanged.
           document.dispatchEvent(new CustomEvent('ralph-web-search-results-ready', {
@@ -733,6 +947,7 @@ function handleDomMutation() {
           removeButton();
         }
       }
+      scheduleCitationProcessing();
     }, 300);
   } else {
     // Radios exist — normal debounce path: re-evaluate after 300ms
@@ -746,6 +961,7 @@ function handleDomMutation() {
         // Not in Expert mode — clean up
         removeButton();
       }
+      scheduleCitationProcessing();
     }, 300);
   }
 }
@@ -877,6 +1093,7 @@ function init() {
   document.addEventListener('ralph-web-search-trigger', onWebSearchTrigger);
   window.addEventListener('beforeunload', teardown);
   checkApiKeyStatus();
+  scheduleCitationProcessing();
 }
 
 // === Bootstrap ===

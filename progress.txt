@@ -2,6 +2,37 @@
 Started: Wed Jul  8 23:10:44     2026
 ---
 
+## 2026-07-10 13:05 - US-003 Citation 可点击跳转到对应网页
+- What was implemented:
+  - Added module-level citation state variables to `workspace/deepseek-websearch-extension/content.js`: `lastSearchResults`, `citationUrlMap`, `processedCitationNodes` (WeakSet), and `citationProcessTimer`.
+  - Implemented `storeCitationMap(results)` to persist search results and build a 1-based citation→URL map.
+  - Implemented `processCitationLinks(rootElement)` using `document.createTreeWalker(rootElement, NodeFilter.SHOW_TEXT)` to traverse text nodes and replace `[citation:N]` markers with clickable `<a>` links.
+  - TreeWalker filter excludes `SCRIPT`, `STYLE`, `CODE`, `PRE`, and `A` parent elements (case-insensitive via `tagName.toUpperCase()`).
+  - Generated links have `href=URL`, `textContent='[N]'`, `target='_blank'`, `rel='noopener noreferrer'`, `data-citation-link` attribute, and inline style `color:#5b6cf9;text-decoration:none;cursor:pointer;font-weight:500`.
+  - Used a `WeakSet` (`processedCitationNodes`) to prevent duplicate processing of the same text node.
+  - Implemented `scheduleCitationProcessing()` to debounce processing for 300ms and then scan `document.body`.
+  - Wired `storeCitationMap(response.results)` into `handleWebSearch()` before dispatching `ralph-web-search-results-ready`.
+  - Called `scheduleCitationProcessing()` from `init()` and at the end of `handleDomMutation()`'s `setTimeout` callbacks.
+  - Refactored `processCitationLinks` into smaller helpers (`shouldProcessCitationNode`, `buildCitationFragment`, `replaceCitationNode`) to keep functions under 50 lines and avoid mutating the DOM during TreeWalker iteration.
+- Files changed:
+  - `workspace/deepseek-websearch-extension/content.js`
+  - `workspace/deepseek-websearch-extension/scripts/us-003-verify.js` (new JSDOM self-check)
+  - `workspace/deepseek-websearch-extension/scripts/us-003-playwright-verify.js` (new Playwright browser test)
+- Verification:
+  - `npx tsc --noEmit` in `workspace/deepseek-websearch-extension` passes (exit 0).
+  - `node scripts/us-003-verify.js` passes all 19 assertions: map storage, link creation, excluded tags, duplicate prevention, event ordering, and debounce behavior.
+  - `node scripts/us-003-playwright-verify.js` passes: link rendered in a real Chromium browser with correct href/text/target/rel.
+- Subagent review:
+  - `code-reviewer`: APPROVE — two previously flagged MEDIUM issues (DOM mutation during TreeWalker iteration and function length) were addressed in the follow-up refactor.
+  - `e2e-runner`: PASS — verification scripts cover the core acceptance criteria and both pass.
+- [BM25] skills=(regex-vs-llm-structured-text, design-system), cli=(npx tsc, node, npm test, playwright)
+- [SELF-CHECK]: typecheck ✓, JSDOM ✓, Playwright ✓, code-review subagent ✓, e2e-runner subagent ✓
+- [SCOPE]: Only `content.js` modified for US-003; verification scripts are auxiliary and do not alter UI behavior.
+- **Learnings for future iterations:**
+  - TreeWalker-based DOM replacement should collect candidate nodes before mutating to avoid iterator invalidation.
+  - Extracting citation-link helpers keeps functions under the 50-line project limit and improves testability.
+---
+
 ## 2026-07-08 23:55 - US-001 智能搜索按钮状态持久化（方案D：onElementRemoval 即刻重插）
 - What was implemented:
   - Refactored workspace/deepseek-websearch-extension/content.js to follow smart-search-button-design.md.
