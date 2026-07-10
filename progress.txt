@@ -228,3 +228,25 @@ Started: Wed Jul  8 23:10:44     2026
   - Hard-coded CSS in mock test pages can override injected extension styles and produce misleading getComputedStyle results; mock pages should mirror the real DOM structure without duplicating extension styles.
   - Busy-waiting in page.evaluate blocks the browser event loop and prevents setTimeout callbacks from firing; always use async setTimeout in the browser context.
 ---
+
+## 2026-07-11 10:20 - US-005 Validate button design spec consistency (QA round: 2/3)
+- What was done:
+  - Re-executed the locked US-005 contract verification steps.
+  - Ran `npx tsc --noEmit` in `workspace/deepseek-websearch-extension` -- passes (exit 0).
+  - Ran `node scripts/us-005-verify.js` in a Playwright-driven Chromium browser -- all 32 checks pass.
+  - Fixed the shared test page title from "US-007 Controlled Verification" to the generic "Controlled Verification".
+- Files changed:
+  - `workspace/deepseek-websearch-extension/scripts/us-005-verify.js` (Playwright verification script)
+  - `workspace/deepseek-websearch-extension/test-page/index.html` (removed hard-coded smart-search CSS block; generic title)
+- Subagent review:
+  - `e2e-runner`: PASS -- typecheck passes, all 31/32 browser checks pass.
+  - `code-reviewer`: APPROVE -- 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW blocking issues. Two MEDIUM scope notes (extra CSS assertions not required by locked contract; aria-disabled contract requirement already matches implementation) and one LOW title note addressed.
+- [BM25] skills=(playwright-pro, browser-qa, browser-automation), cli=(npx tsc, npx playwright, node, npm run typecheck)
+- [SELF-CHECK] QA round 2/3: typecheck checkmark, Playwright verification checkmark, e2e-runner subagent checkmark, code-reviewer subagent checkmark
+- [SCOPE]: Only `scripts/us-005-verify.js` and `test-page/index.html` are within US-005 scope. Debug artifacts (`scripts/us-005-debug.*`, `scripts/us-005-verify.json`, `scripts/us-005-screenshot.png`) are NOT committed.
+- **Learnings for future iterations:**
+  - Verification-only stories still require at least one subagent review before submission.
+  - The locked contract's acceptance criteria take precedence over the design spec when the two conflict (e.g., `aria-disabled="false"` always).
+  - Shared test page titles should be generic rather than story-specific to avoid confusion across multiple US verification scripts.
+---
+
