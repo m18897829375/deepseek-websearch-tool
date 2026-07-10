@@ -66,6 +66,23 @@ var lastKnownMode = null;
 /** @type {MutationObserver | null} Observes the button parent to reinsert the button when removed. */
 var buttonRemovalObserver = null;
 
+// === Search Result Text Stripping State ===
+
+/**
+ * Regex that matches the injected search-results block in user messages.
+ * Captures everything from [SEARCH_RESULTS_BEGIN] through [SEARCH_RESULTS_END]
+ * and the trailing '---' separator, so only the original user query remains.
+ * @type {RegExp}
+ */
+var SEARCH_RESULTS_STRIP_REGEX = /\[SEARCH_RESULTS_BEGIN\][\s\S]*?\[SEARCH_RESULTS_END\]\s*\n---\s*\n?/;
+
+/**
+ * Tracks text nodes that have already been stripped of search-result content.
+ * WeakSet allows GC once nodes are removed from the DOM.
+ * @type {WeakSet<Text>}
+ */
+var strippedMessageNodes = new WeakSet();
+
 // === Citation Linking State ===
 
 /**
@@ -790,6 +807,64 @@ function scheduleCitationProcessing() {
   }, 300);
 }
 
+/**
+ * Strip injected search-result blocks from user message text nodes.
+ * Uses a TreeWalker to traverse text nodes under the given root, skipping
+ * SCRIPT and STYLE elements, and removes everything from [SEARCH_RESULTS_BEGIN]
+ * through the trailing '---' separator while preserving the original user query.
+ *
+ * @param {HTMLElement | null} rootElement
+ */
+function stripSearchContentFromMessages(rootElement) {
+  if (!rootElement) {
+    return;
+  }
+
+  var walker = document.createTreeWalker(
+    rootElement,
+    NodeFilter.SHOW_TEXT,
+    {
+      /**
+       * @param {Node} node
+       * @returns {number}
+       */
+      acceptNode: function (node) {
+        var parent = node.parentElement;
+        if (!parent) {
+          return NodeFilter.FILTER_SKIP;
+        }
+
+        var tagName = parent.tagName.toUpperCase();
+        if (tagName === 'SCRIPT' || tagName === 'STYLE') {
+          return NodeFilter.FILTER_SKIP;
+        }
+
+        if (strippedMessageNodes.has(/** @type {Text} */ (node))) {
+          return NodeFilter.FILTER_SKIP;
+        }
+
+        var text = node.nodeValue || '';
+        if (text.indexOf('[SEARCH_RESULTS_BEGIN]') === -1) {
+          return NodeFilter.FILTER_SKIP;
+        }
+
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    }
+  );
+
+  /** @type {Text | null} */
+  var currentNode = /** @type {Text | null} */ (walker.nextNode());
+  while (currentNode) {
+    var nodeValue = currentNode.nodeValue || '';
+    if (SEARCH_RESULTS_STRIP_REGEX.test(nodeValue)) {
+      currentNode.nodeValue = nodeValue.replace(SEARCH_RESULTS_STRIP_REGEX, '');
+      strippedMessageNodes.add(currentNode);
+    }
+    currentNode = /** @type {Text | null} */ (walker.nextNode());
+  }
+}
+
 // === Search Handler ===
 
 /**
@@ -1002,6 +1077,7 @@ function handleDomMutation() {
         }
       }
       scheduleCitationProcessing();
+      stripSearchContentFromMessages(document.body);
     }, 300);
   } else {
     // Radios exist — normal debounce path: re-evaluate after 300ms
@@ -1016,6 +1092,7 @@ function handleDomMutation() {
         removeButton();
       }
       scheduleCitationProcessing();
+      stripSearchContentFromMessages(document.body);
     }, 300);
   }
 }
@@ -1148,6 +1225,7 @@ function init() {
   window.addEventListener('beforeunload', teardown);
   checkApiKeyStatus();
   scheduleCitationProcessing();
+  stripSearchContentFromMessages(document.body);
 }
 
 // === Bootstrap ===
