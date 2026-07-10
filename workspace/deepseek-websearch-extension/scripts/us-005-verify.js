@@ -50,7 +50,7 @@ async function run() {
       }
     }
 
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const btn = document.querySelector('[data-ralph-web-search]');
       if (!btn) throw new Error('button not found');
 
@@ -152,12 +152,20 @@ async function run() {
         if (typeof window.setButtonIdle === 'function') window.setButtonIdle();
       }
 
-      // 11. Error state
+      // 11. Error state and auto-revert after 3 seconds
       if (typeof window.setButtonError === 'function') {
         window.setButtonError();
         window.__us005.error = {
           className: btn.className,
           innerHTML: btn.innerHTML,
+          ariaDisabled: btn.getAttribute('aria-disabled'),
+        };
+        // Wait for the 3-second auto-revert timer without blocking the event loop.
+        await new Promise(function (resolve) { setTimeout(resolve, 3100); });
+        window.__us005.errorReverted = {
+          className: btn.className,
+          innerHTML: btn.innerHTML,
+          spanText: btn.querySelectorAll('span').length > 0 ? btn.querySelectorAll('span')[btn.querySelectorAll('span').length - 1].textContent : null,
           ariaDisabled: btn.getAttribute('aria-disabled'),
         };
       }
@@ -206,6 +214,11 @@ async function run() {
     if (data.error) {
       record('error className contains web-search-btn-error', data.error.className.indexOf('web-search-btn-error') !== -1);
       record('error innerHTML contains 智能搜索失败', data.error.innerHTML.indexOf('智能搜索失败') !== -1);
+      if (data.errorReverted) {
+        record('error auto-reverts to idle after 3 seconds', data.errorReverted.className.indexOf('web-search-btn-error') === -1 && data.errorReverted.spanText === '智能搜索');
+      } else {
+        record('error auto-revert was checked', false);
+      }
     } else {
       record('error state was checked', false);
     }
