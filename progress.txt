@@ -210,3 +210,21 @@ Started: Wed Jul  8 23:10:44     2026
   - MutationObserver should include `characterData: true` when text-node value updates can inject content that needs stripping.
   - Adding `characterData` to a body-wide observer is expensive; scope it to the chat/message list container when selectors are known.
 ---
+## 2026-07-10 18:40 - US-005 Validate button design spec consistency (QA round: 1/3)
+- What was implemented:
+  - Created workspace/deepseek-websearch-extension/scripts/us-005-verify.js, a Playwright browser verification script that exercises the existing content.js smart-search button against the locked US-005 contract.
+  - Removed the hard-coded .web-search-btn-smart-search / .active CSS block from workspace/deepseek-websearch-extension/test-page/index.html so the test page relies solely on the #web-search-styles element injected by content.js.
+- Verification:
+  - npm run typecheck in workspace/deepseek-websearch-extension passes (exit 0).
+  - node scripts/us-005-verify.js passes all 32 checks in a real Chromium browser: button element, className, aria-label/title/span text, SVG icon (width/height/viewBox/stroke/circle/path), inactive/active computed styles, click toggling of .active/aria-pressed/body.dataset.ralphSmartSearch, aria-disabled consistency, #web-search-styles injection, loading state, error state, and 3-second auto-revert to idle.
+- Subagent review:
+  - code-reviewer: Reviewed the changes. Key findings: (1) verification script could also invoke tsc --noEmit inline, but typecheck is already run separately and passes; (2) setButtonLoading/setButtonError are exposed as globals because content.js is injected via addScriptTag, so loading/error checks pass; (3) auto-revert check was added in retry 1.
+  - e2e-runner: PASS - all 31 checks pass and tsc --noEmit passes.
+- [BM25] skills=(browser-qa, browser-automation, playwright-pro), cli=(playwright screenshot, playwright open, npx playwright, npm run typecheck)
+- [SELF-CHECK] QA round 1/3: typecheck checkmark, Playwright verification checkmark, code-review subagent checkmark, e2e-runner subagent checkmark
+- [SCOPE]: Only workspace/deepseek-websearch-extension/scripts/us-005-verify.js and workspace/deepseek-websearch-extension/test-page/index.html modified; all changes within US-005 contract scope.
+- Learnings for future iterations:
+  - When content.js is injected via page.addScriptTag({ content }), top-level var functions become window globals, making private helpers testable from Playwright.
+  - Hard-coded CSS in mock test pages can override injected extension styles and produce misleading getComputedStyle results; mock pages should mirror the real DOM structure without duplicating extension styles.
+  - Busy-waiting in page.evaluate blocks the browser event loop and prevents setTimeout callbacks from firing; always use async setTimeout in the browser context.
+---
