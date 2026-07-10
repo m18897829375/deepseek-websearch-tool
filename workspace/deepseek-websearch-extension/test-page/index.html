@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Mock DeepSeek Composer — US-007 Controlled Verification</title>
+<style>
+  body { font-family: sans-serif; padding: 40px; background: #0f1115; color: #fff; }
+  .mode-row { display: flex; gap: 8px; margin-bottom: 16px; }
+  .mode-radio { background: #2a2d35; border: 1px solid #444; color: #fff; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  .mode-radio[aria-checked="true"] { background: #4c6ef5; border-color: #4c6ef5; }
+  .composer { border: 1px solid #333; border-radius: 12px; padding: 16px; max-width: 600px; }
+  textarea { width: 100%; height: 80px; background: #1a1d23; color: #fff; border: 1px solid #333; border-radius: 8px; padding: 10px; box-sizing: border-box; }
+  .toolbar { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .ds-toggle-button { background: #2a2d35; border: 1px solid #444; color: #fff; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  .send-btn { margin-left: auto; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: #4c6ef5; cursor: pointer; }
+  .send-btn[aria-disabled="true"] { background: #333; cursor: not-allowed; }
+  #log { margin-top: 20px; font-family: monospace; font-size: 12px; white-space: pre-wrap; color: #a0a0a0; }
+</style>
+</head>
+<body>
+<div class="mode-row">
+  <div class="mode-radio" role="radio" aria-checked="false" tabindex="0" data-mode="instant">Instant</div>
+  <div class="mode-radio" role="radio" aria-checked="true" tabindex="0" data-mode="expert">Expert</div>
+  <div class="mode-radio" role="radio" aria-checked="false" tabindex="0" data-mode="vision">Vision</div>
+</div>
+<div class="composer">
+  <!-- Placeholder MUST contain "DeepSeek" to match content.js TEXTAREA_SELECTOR -->
+  <textarea placeholder="Ask DeepSeek anything..."></textarea>
+  <div class="toolbar">
+    <div class="ds-toggle-button" role="button">DeepThink</div>
+    <div class="ds-toggle-button" role="button">Search</div>
+    <div class="send-btn" role="button" aria-disabled="false"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 8L14 8M8 2L14 8L8 14" stroke="currentColor" stroke-width="2" fill="none"/></svg></div>
+  </div>
+</div>
+<div id="log"></div>
+<script>
+  window.__sendClicked = false;
+  window.__searchResultsReady = null;
+  document.addEventListener('ralph-web-search-results-ready', function(event) {
+    window.__searchResultsReady = event && event.detail ? event.detail : null;
+    document.getElementById('log').textContent += 'SEARCH_RESULTS_READY\n';
+  });
+  document.querySelector('.send-btn').addEventListener('click', function() {
+    window.__sendClicked = true;
+    document.getElementById('log').textContent += 'SEND_CLICKED\n';
+    // Mirror real DeepSeek behavior: clicking send clears the composer textarea
+    var textarea = document.querySelector('textarea[placeholder*="DeepSeek"]');
+    if (textarea) {
+      textarea.value = '';
+      textarea.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+    }
+  });
+  document.querySelectorAll('.mode-radio').forEach(function(radio) {
+    radio.addEventListener('click', function() {
+      document.querySelectorAll('.mode-radio').forEach(function(r) { r.setAttribute('aria-checked', 'false'); });
+      radio.setAttribute('aria-checked', 'true');
+    });
+  });
+</script>
+</body>
+</html>
