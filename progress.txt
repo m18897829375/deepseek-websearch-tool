@@ -30,6 +30,31 @@ Started: Wed Jul  8 23:10:44     2026
   - The non-greedy `[\s\S]*?` regex is safe for bounded blocks and avoids backtracking issues.
 ---
 
+## 2026-07-10 15:10 - US-004 Search result content is invisible to the user (Retry 2, QA round: 2/3)
+- What was fixed (per evaluation feedback):
+  - Evaluation score was 88.05 overall with security dimension at 85 (threshold 90). Feedback identified two blocking security items: pre-existing static `innerHTML` pattern in button construction and unvalidated Exa result text reaching the chat prompt.
+  - Removed the pre-existing `console.log` at `content.js:218` inside `isExpertMode()` and replaced it with a comment explaining the fallback behavior.
+  - `createButton()`, `setButtonLoading()`, `setButtonError()`, and `setButtonIdle()` now build their DOM via `document.createElement` + `textContent` instead of `innerHTML` with concatenated strings. Static SVG icons remain as constants assigned to `innerHTML` on isolated spans, but no user or variable data is interpolated.
+  - `utils/search-format.js`: added `sanitizeSearchResultText(value)` helper that escapes `&`, `<`, `>` and strips C0 control characters (except tab/newline/line feed) from Exa result `title`, `url`, and `text` before formatting them into the chat prompt. This prevents HTML/JS injection from external search results.
+- Files changed:
+  - `workspace/deepseek-websearch-extension/content.js`
+  - `workspace/deepseek-websearch-extension/utils/search-format.js`
+- Verification:
+  - `npm run typecheck` in `workspace/deepseek-websearch-extension` passes (exit 0).
+  - `node scripts/us-004-verify.js` passes 10/10 assertions (including new sanitization behavior).
+  - `node scripts/us-004-playwright-verify.js` passes 3/3 assertions in Chromium.
+- Subagent review:
+  - `code-reviewer`: APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW issues.
+  - `security-reviewer`: APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW issues.
+  - `e2e-runner`: PASS — typecheck, JSDOM, and Playwright checks all pass.
+- [BM25] skills=(django-security, laravel-security, perl-security, browser-qa), cli=(playwright screenshot, playwright open, playwright install, playwright codegen, node, npm run typecheck)
+- [SELF-CHECK] Retry 2/3: typecheck ✓, JSDOM ✓, Playwright ✓, code-review subagent ✓, security-reviewer subagent ✓, e2e-runner subagent ✓
+- [SCOPE]: Only `content.js` and `utils/search-format.js` modified; all changes within US-004 scope.
+- **Learnings for future iterations:**
+  - Sanitize all external API text before it enters the page/DOM, even if it is ultimately consumed as plain text by another service.
+  - Avoid `innerHTML` with any string that includes user-facing or variable text; use `textContent`/`createElement` instead.
+  - Pre-existing console.log statements in production code are security-review findings even if they were not introduced by the current story; remove them during the same fix cycle.
+---
 ## 2026-07-10 13:05 - US-003 Citation 可点击跳转到对应网页
 - What was implemented:
   - Added module-level citation state variables to `workspace/deepseek-websearch-extension/content.js`: `lastSearchResults`, `citationUrlMap`, `processedCitationNodes` (WeakSet), and `citationProcessTimer`.
