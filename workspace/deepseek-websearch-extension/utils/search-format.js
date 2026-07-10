@@ -12,6 +12,28 @@
  */
 
 /**
+ * Escape angle brackets and null bytes in untrusted search result text so that
+ * Exa result content cannot inject HTML/JS into the DeepSeek chat prompt.
+ * Preserves all plain text and whitespace; only strips tag-like sequences and
+ * control characters that are unsafe to pass into the page.
+ *
+ * @param {string | null | undefined} value
+ * @returns {string}
+ */
+function sanitizeSearchResultText(value) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+
+  var str = String(value);
+  // Remove null bytes and other C0 control chars except tab/newline/line feed.
+  str = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  // Escape HTML tag delimiters and ampersands so text renders as plain text.
+  str = str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return str;
+}
+
+/**
  * Format Exa search results for DeepSeek chat injection.
  *
  * Produces output aligned with the DeepSeek-R1 official web-search template:
@@ -62,9 +84,9 @@ function formatSearchResults(results, query) {
     var number = i + 1;
 
     lines.push('[webpage ' + String(number) + ' begin]');
-    lines.push('Title: ' + (result.title || 'Untitled'));
-    lines.push('URL: ' + (result.url || 'No URL'));
-    lines.push('Content: ' + (result.text ? result.text.trim() : 'No content'));
+    lines.push('Title: ' + sanitizeSearchResultText(result.title || 'Untitled'));
+    lines.push('URL: ' + sanitizeSearchResultText(result.url || 'No URL'));
+    lines.push('Content: ' + sanitizeSearchResultText(result.text ? result.text.trim() : 'No content'));
     lines.push('[webpage ' + String(number) + ' end]');
 
     // Blank line separator between blocks (not after the last block)

@@ -215,7 +215,7 @@ function isExpertMode() {
       for (var i = 0; i < toggles.length; i++) {
         var text = toggles[i].textContent || '';
         if (text === '联网搜索' || text.indexOf('搜索') !== -1) {
-          console.log('[isExpertMode] detected native quick-mode search toggle:', text);
+          // Native quick-mode search toggle detected — extension smart-search should stay off.
           return false;
         }
       }
@@ -278,7 +278,16 @@ function createButton() {
   btn.setAttribute('aria-disabled', 'false');
   btn.setAttribute('aria-busy', 'false');
   btn.type = 'button';
-  btn.innerHTML = SMART_SEARCH_ICON_SVG + '<span>智能搜索</span>';
+
+  var iconContainer = document.createElement('span');
+  iconContainer.innerHTML = SMART_SEARCH_ICON_SVG;
+  iconContainer.setAttribute('aria-hidden', 'true');
+  var labelSpan = document.createElement('span');
+  labelSpan.textContent = '智能搜索';
+
+  btn.appendChild(iconContainer);
+  btn.appendChild(labelSpan);
+
   return btn;
 }
 
@@ -454,7 +463,15 @@ function setButtonLoading() {
   webSearchButton.setAttribute('aria-disabled', 'false');
   webSearchButton.setAttribute('aria-busy', 'true');
   webSearchButton.setAttribute('aria-pressed', 'false');
-  webSearchButton.innerHTML = '<span class="web-search-spinner">' + SPINNER_SVG + '</span><span>智能搜索中...</span>';
+  webSearchButton.textContent = '';
+  var spinnerWrap = document.createElement('span');
+  spinnerWrap.className = 'web-search-spinner';
+  spinnerWrap.setAttribute('aria-hidden', 'true');
+  spinnerWrap.innerHTML = SPINNER_SVG;
+  var loadingLabel = document.createElement('span');
+  loadingLabel.textContent = '智能搜索中...';
+  webSearchButton.appendChild(spinnerWrap);
+  webSearchButton.appendChild(loadingLabel);
 }
 
 /**
@@ -480,7 +497,14 @@ function setButtonError() {
   webSearchButton.setAttribute('aria-disabled', 'false');
   webSearchButton.setAttribute('aria-busy', 'false');
   webSearchButton.setAttribute('aria-pressed', 'false');
-  webSearchButton.innerHTML = SMART_SEARCH_ICON_SVG + '<span>智能搜索失败</span>';
+  webSearchButton.textContent = '';
+  var errorIcon = document.createElement('span');
+  errorIcon.setAttribute('aria-hidden', 'true');
+  errorIcon.innerHTML = SMART_SEARCH_ICON_SVG;
+  var errorLabel = document.createElement('span');
+  errorLabel.textContent = '智能搜索失败';
+  webSearchButton.appendChild(errorIcon);
+  webSearchButton.appendChild(errorLabel);
 
   // Auto-revert to idle after 3 seconds
   errorRevertTimer = setTimeout(function () {
@@ -512,7 +536,14 @@ function setButtonIdle() {
   webSearchButton.className = 'web-search-btn-smart-search';
   webSearchButton.setAttribute('aria-busy', 'false');
   webSearchButton.setAttribute('aria-disabled', 'false');
-  webSearchButton.innerHTML = SMART_SEARCH_ICON_SVG + '<span>智能搜索</span>';
+  webSearchButton.textContent = '';
+  var idleIcon = document.createElement('span');
+  idleIcon.setAttribute('aria-hidden', 'true');
+  idleIcon.innerHTML = SMART_SEARCH_ICON_SVG;
+  var idleLabel = document.createElement('span');
+  idleLabel.textContent = '智能搜索';
+  webSearchButton.appendChild(idleIcon);
+  webSearchButton.appendChild(idleLabel);
 
   // Re-apply persistent active state if the toggle is still active
   if (isSmartSearchActive) {
