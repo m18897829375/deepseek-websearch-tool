@@ -43,7 +43,8 @@ function sanitizeSearchResultText(value) {
  *       Title: <title>
  *       URL: <url>
  *       Content: <text>
- *   - --- separator before the original user query
+ *   - Ends with the [SEARCH_RESULTS_END] marker.
+ *   - The original user query is supplied separately by the caller/interceptor, so it is not appended here.
  *
  * Zero / null / undefined results produces:
  *   "未找到与 "<query>" 相关的搜索结果。"
@@ -98,9 +99,6 @@ function formatSearchResults(results, query) {
   // --- separator before the user's original question
   lines.push('');
   lines.push('[SEARCH_RESULTS_END]');
-  lines.push('---');
-  lines.push('');
-  lines.push(query);
 
   return lines.join('\n');
 }

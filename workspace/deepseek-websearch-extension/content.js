@@ -75,7 +75,7 @@ var buttonRemovalObserver = null;
  * Global so multiple blocks in one message are all removed.
  * @type {RegExp}
  */
-var SEARCH_RESULTS_STRIP_REGEX = /\[SEARCH_RESULTS_BEGIN\][\s\S]*?\[SEARCH_RESULTS_END\]\s*\n---\s*\n?/g;
+var SEARCH_RESULTS_STRIP_REGEX = /\[SEARCH_RESULTS_BEGIN\][\s\S]*?\[SEARCH_RESULTS_END\](?:\s*\n---\s*(?:\n[^\n]+)?)?\s*\n?/g;
 
 /**
  * Tracks user-message containers that have already been stripped of search-result content.
