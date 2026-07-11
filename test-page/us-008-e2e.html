@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Mock DeepSeek Chat — US-008 Citation Persistence</title>
+<style>
+  body { font-family: sans-serif; padding: 40px; background: #0f1115; color: #fff; }
+  .message { max-width: 700px; margin: 16px 0; padding: 12px; border-radius: 8px; }
+  .user-message { background: #1a1d23; border: 1px solid #333; }
+  .ai-message { background: #23262e; border: 1px solid #444; }
+</style>
+</head>
+<body>
+<div class="message user-message" data-testid="user-message">
+[SEARCH_RESULTS_BEGIN]
+The following contents are the search results related to the user's message.
+
+[webpage 1 begin]
+Title: Example
+URL: https://example.com/source
+Content: An example page.
+[webpage 1 end]
+
+[SEARCH_RESULTS_END]
+
+Original question
+</div>
+<div class="message ai-message" data-testid="ai-message">
+The answer is based on [citation:1].
+</div>
+</body>
+</html>

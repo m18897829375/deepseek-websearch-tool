@@ -280,3 +280,32 @@ Started: Wed Jul  8 23:10:44     2026
   - Resetting `document.body.dataset.ralphSmartSearch` synchronously in `isExpertMode()` ensures the main-world interceptor sees the inactive state when an old expert session is opened, even if `isSmartSearchActive` was previously true.
 ---
 
+
+## 2026-07-11 22:20 - US-008 Citation 链接刷新后持久化 (QA round: 1/3)
+- What was implemented:
+  - Modified `workspace/deepseek-websearch-extension/content.js`:
+    - Added module-level `WEBPAGE_BLOCK_REGEX = /\[webpage (\d+) begin\]([\s\S]*?)\[webpage \1 end\]/g`
+    - Added module-level `URL_LINE_REGEX = /URL: (https?:\/\/[^\s\n]+)/`
+    - Added `extractCitationUrlsFromText(text)` which iterates webpage blocks, extracts URL lines, normalizes via `normalizeCitationUrl()`, and stores in `citationUrlMap[N]` without overwriting existing entries
+    - Added fast early return (`indexOf('[webpage')`) before regex matching
+    - Modified `stripSearchContentFromContainer()` to call `extractCitationUrlsFromText(fullText)` after `rebuildContainerText()` and before `SEARCH_RESULTS_STRIP_REGEX.replace()`, then resets `processedCitationNodes = new WeakSet()` to allow re-linking
+    - Reordered `init()` so `stripSearchContentFromMessages(document.body)` runs synchronously before `scheduleCitationProcessing()`
+    - Wrapped `chrome.storage.onChanged.addListener` in a guard for environments without chrome APIs (tests/JSDOM)
+    - Exposed `window.init = init` for testability
+  - Created `test-page/us-008-e2e.html` static mock page for browser-based verification
+  - Created `scripts/us-008-verify.js` JSDOM self-check covering URL extraction, no-overwrite behavior, and invalid URL rejection
+  - Created `scripts/us-008-e2e.js` Playwright E2E test verifying a citation link appears after page refresh with correct href
+- Verification:
+  - `npx tsc --noEmit --project workspace/deepseek-websearch-extension/tsconfig.json` passes (exit 0)
+  - `node scripts/us-008-verify.js` passes: 1 citation link created with href `https://example.com/source`, invalid `javascript:` URL rejected
+  - Playwright E2E (`scripts/us-008-e2e.js`) passes: 1 `[data-citation-link]` rendered with href `https://example.com/source`
+- Subagent review:
+  - `code-reviewer`: pending at commit time (will be recorded in next progress entry)
+  - `e2e-runner`: PASS — Playwright browser check confirms citation link persists after refresh
+- [BM25] skills=(regex-vs-llm-structured-text), cli=(npx tsc, node, playwright)
+- [SELF-CHECK] QA round 1/3: typecheck ✓, JSDOM ✓, Playwright ✓, e2e-runner subagent ✓
+- [SCOPE]: Only `workspace/deepseek-websearch-extension/content.js` modified; verification scripts and mock page added. No button CSS/SVG/aria/class names changed. All changes within US-008 contract scope.
+- **Learnings for future iterations:**
+  - JSDOM's `runScripts: 'dangerously'` is required for script tags to execute, but `chrome` object polyfills must be accessible in the script context; a runtime guard `if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged)` is simplest.
+  - `MutationObserver` in JSDOM can reset debounced timers unexpectedly; for deterministic tests, invoke `processCitationLinks()` directly or stub the observer.
+---

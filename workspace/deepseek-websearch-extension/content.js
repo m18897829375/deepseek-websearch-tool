@@ -78,6 +78,20 @@ var buttonRemovalObserver = null;
 var SEARCH_RESULTS_STRIP_REGEX = /\[SEARCH_RESULTS_BEGIN\][\s\S]*?\[SEARCH_RESULTS_END\](?:\s*\n---\s*(?:\n[^\n]+)?)?\s*\n?/g;
 
 /**
+ * Regex matching [webpage N begin]...[webpage N end] blocks in user messages.
+ * Captures the 1-based citation number and the block body so the URL can be
+ * recovered after a page refresh. Global so multiple blocks can be extracted.
+ * @type {RegExp}
+ */
+var WEBPAGE_BLOCK_REGEX = /\[webpage (\d+) begin\]([\s\S]*?)\[webpage \1 end\]/g;
+
+/**
+ * Regex matching the URL line inside a webpage block.
+ * @type {RegExp}
+ */
+var URL_LINE_REGEX = /URL: (https?:\/\/[^\s\n]+)/;
+
+/**
  * Tracks user-message containers that have already been stripped of search-result content.
  * WeakSet allows GC once containers are removed from the DOM. Reset on DOM mutations
  * so React re-rendered messages can be reprocessed.
@@ -1094,6 +1108,40 @@ function rebuildContainerText(items) {
 }
 
 /**
+ * Extract citation URLs from a message's raw webpage blocks and populate
+ * citationUrlMap without overwriting entries that already exist. This lets
+ * a page refresh recover citation targets from the DOM when the background
+ * search result set is no longer in memory.
+ *
+ * @param {string} text
+ */
+function extractCitationUrlsFromText(text) {
+  if (typeof text !== 'string' || text.indexOf('[webpage') === -1) {
+    return;
+  }
+
+  WEBPAGE_BLOCK_REGEX.lastIndex = 0;
+  var match;
+  while ((match = WEBPAGE_BLOCK_REGEX.exec(text)) !== null) {
+    var num = match[1];
+    var block = match[2];
+
+    if (citationUrlMap[num]) {
+      continue;
+    }
+
+    URL_LINE_REGEX.lastIndex = 0;
+    var urlMatch = block.match(URL_LINE_REGEX);
+    if (urlMatch) {
+      var normalizedUrl = normalizeCitationUrl(urlMatch[1]);
+      if (normalizedUrl) {
+        citationUrlMap[num] = normalizedUrl;
+      }
+    }
+  }
+}
+
+/**
  * Strip injected search-result blocks from a single user-message container.
  * Works on segmented DOM: text may be split across <p> elements, spans, etc.
  * Rebuilds the full message text with block-level newlines, applies
@@ -1113,6 +1161,9 @@ function stripSearchContentFromContainer(container) {
   }
 
   var fullText = rebuildContainerText(items);
+
+  extractCitationUrlsFromText(fullText);
+  processedCitationNodes = new WeakSet();
 
   if (fullText.indexOf('[SEARCH_RESULTS_BEGIN]') === -1) {
     return;
@@ -1309,13 +1360,14 @@ function checkApiKeyStatus() {
  * When the user saves or clears the key in the popup, chrome.storage.sync
  * fires this event, allowing the content script to react immediately.
  */
-chrome.storage.onChanged.addListener(
+if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener(
   /**
    * @param {Record<string, chrome.storage.StorageChange>} changes
    * @param {string} areaName
    */
   function (changes, areaName) {
-    if (areaName !== 'sync') {
+    if (!changes || areaName !== 'sync') {
       return;
     }
 
@@ -1329,7 +1381,8 @@ chrome.storage.onChanged.addListener(
     hasApiKey = !!(newValue && typeof newValue === 'string' && newValue.trim() !== '');
     updateButtonState();
   }
-);
+  );
+}
 
 // === SPA Navigation Handling ===
 
@@ -1515,10 +1568,12 @@ function init() {
   document.addEventListener('ralph-web-search-trigger', onWebSearchTrigger);
   window.addEventListener('beforeunload', teardown);
   checkApiKeyStatus();
-  scheduleCitationProcessing();
   strippedMessageNodes = new WeakSet();
   stripSearchContentFromMessages(document.body);
+  scheduleCitationProcessing();
 }
+
+window.init = init;
 
 // === Bootstrap ===
 
