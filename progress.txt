@@ -250,3 +250,33 @@ Started: Wed Jul  8 23:10:44     2026
   - Shared test page titles should be generic rather than story-specific to avoid confusion across multiple US verification scripts.
 ---
 
+## 2026-07-11 20:50 - US-006 Old Expert Session Smart-Search Button Visibility and Initial State (QA round: 1/3)
+- What was implemented:
+  - Modified `isExpertMode()` in `workspace/deepseek-websearch-extension/content.js` so that no-radio history pages no longer gate on `lastKnownMode`.
+  - No-radio pages always check the toolbar for a native DeepSeek quick-mode `.ds-toggle-button` with text '联网搜索'.
+  - When native toggle is found: update `lastKnownMode='instant'` and return false.
+  - When no native toggle is found: update `lastKnownMode='expert'`, reset `isSmartSearchActive=false`, clear `document.body.dataset.ralphSmartSearch`, and return true.
+  - Preserved existing `div[role='radio']` index-1 `aria-checked` detection logic unchanged.
+  - No changes to button CSS, SVG, aria attributes, or class names.
+- Files changed:
+  - `workspace/deepseek-websearch-extension/content.js`
+  - `scripts/us-006-verify.js` (new JSDOM self-check)
+  - `scripts/us-006-playwright-verify.js` (new Playwright browser check)
+  - `test-page/old-expert.html` (new mock page for old expert session)
+- Verification:
+  - `npx tsc --noEmit` in `workspace/deepseek-websearch-extension` passes (exit 0).
+  - `node scripts/us-006-verify.js` passes all 47 assertions covering no-radio expert, no-radio instant with native toggle, initial null lastKnownMode, lastKnownMode='instant' with no toggle, radio expert/instant preservation, persisted active state reset, interceptor behavior, and findToolbarContainer fallback.
+  - `node scripts/us-006-playwright-verify.js` passes in Chromium: button is injected on mock old expert page, starts inactive, click toggles active state.
+  - `node workspace/deepseek-websearch-extension/scripts/us-002-verify.js` regression check passes (no change to existing radio/toggle behavior).
+- Subagent review:
+  - `code-reviewer`: PASS — no CRITICAL or HIGH issues; implementation matches the locked US-006 contract. Minor note: `handleDomMutation()` branch `retryRadios.length === 0 && lastKnownMode === null` is effectively dead for old sessions after the first `isExpertMode()` call; harmless.
+  - `e2e-runner`: PASS — both JSDOM and Playwright verification scripts pass.
+- [BM25] skills=(playwright-pro), cli=(npx tsc, node, npx playwright)
+- [SELF-CHECK] QA round 1/3: typecheck ✓, JSDOM ✓, Playwright ✓, code-review subagent ✓, e2e-runner subagent ✓
+- [SCOPE]: Only `content.js` modified for implementation; verification scripts and mock page are auxiliary. All changes within US-006 contract scope.
+- **Learnings for future iterations:**
+  - JSDOM with appended scripts requires a brief yield for DOMContentLoaded-driven `init()` to complete; use `setTimeout` after script injection before asserting DOM state.
+  - `utils/search-format.js` must be injected alongside `content.js` in JSDOM tests when exercising the search handler (`formatSearchResults` is not bundled into content.js).
+  - Resetting `document.body.dataset.ralphSmartSearch` synchronously in `isExpertMode()` ensures the main-world interceptor sees the inactive state when an old expert session is opened, even if `isSmartSearchActive` was previously true.
+---
+

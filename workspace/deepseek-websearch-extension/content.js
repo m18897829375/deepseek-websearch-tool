@@ -197,34 +197,46 @@ function injectStyles() {
  * Check if the current model mode is Expert.
  * Based on OpenCLI selectModel(): radios index 0=Instant, 1=Expert, 2=Vision.
  *
- * @returns {boolean} true when the second div[role="radio"] has aria-checked="true"
+ * When radio elements are present, the original index-1 aria-checked detection is used.
+ * When no radios are present (e.g., old expert session history pages), the mode is
+ * inferred from the toolbar: a native "联网搜索" .ds-toggle-button indicates quick mode,
+ * otherwise we treat the page as expert. The active smart-search state is reset when
+ * entering an old expert session so the button always starts inactive.
+ *
+ * @returns {boolean} true when the second div[role="radio"] has aria-checked="true",
+ *                    or when no radios exist and the toolbar has no native quick-mode toggle.
  */
 function isExpertMode() {
   var radios = document.querySelectorAll('div[role="radio"]');
-  /** @type {string | null} */
-  var currentMode = lastKnownMode;
   if (radios.length >= 2) {
     // Update lastKnownMode from radio state for fallback on history pages
-    currentMode = radios[1].getAttribute('aria-checked') === 'true' ? 'expert' : 'instant';
+    var currentMode = radios[1].getAttribute('aria-checked') === 'true' ? 'expert' : 'instant';
     lastKnownMode = currentMode;
     return currentMode === 'expert';
   }
-  // History conversation pages have no radios — use lastKnownMode fallback
-  if (currentMode === 'expert') {
-    var toolbar = findToolbarContainer();
-    if (toolbar) {
-      var toggles = toolbar.querySelectorAll('.ds-toggle-button');
-      for (var i = 0; i < toggles.length; i++) {
-        var text = toggles[i].textContent || '';
-        if (text === '联网搜索' || text.indexOf('搜索') !== -1) {
-          // Native quick-mode search toggle detected — extension smart-search should stay off.
-          return false;
-        }
+
+  // No radios found (old expert session history page). Infer mode from the toolbar
+  // by looking for a native quick-mode "联网搜索" toggle. If found, this is quick mode;
+  // otherwise treat it as expert and reset the active smart-search state so the button
+  // always starts in the inactive state.
+  var toolbar = findToolbarContainer();
+  if (toolbar) {
+    var toggles = toolbar.querySelectorAll('.ds-toggle-button');
+    for (var i = 0; i < toggles.length; i++) {
+      var text = toggles[i].textContent || '';
+      if (text === '联网搜索') {
+        // Native quick-mode search toggle detected — extension smart-search should stay off.
+        lastKnownMode = 'instant';
+        return false;
       }
     }
-    return true;
   }
-  return currentMode === 'expert';
+
+  // No native quick-mode toggle present — treat as expert mode and reset active state.
+  lastKnownMode = 'expert';
+  isSmartSearchActive = false;
+  document.body.dataset.ralphSmartSearch = '';
+  return true;
 }
 
 // === DOM Helpers ===
