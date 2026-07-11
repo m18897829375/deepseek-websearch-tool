@@ -1,0 +1,27 @@
+
+---
+
+## 2026-07-11 21:55 - US-007 用户消息内容去重 (QA round: 1/3)
+- What was implemented:
+  - Modified `workspace/deepseek-websearch-extension/utils/search-format.js`: removed the trailing `lines.push("---")`, `lines.push("")`, and `lines.push(query)` from `formatSearchResults()`. Output now ends with `[SEARCH_RESULTS_END]` and contains no `---` separator or query.
+  - Modified `workspace/deepseek-websearch-extension/content.js`: updated `SEARCH_RESULTS_STRIP_REGEX` to `/(?:\s*\n---\s*(?:\n[^\n]+)?)?\s*\n?/g` after `[SEARCH_RESULTS_END]`, making the `---` separator and following content optional while remaining backward-compatible with old messages.
+  - `workspace/deepseek-websearch-extension/inject/interceptor.js` left unchanged; `buildInjectedBody()` still returns `searchResults + "\n\n" + originalPrompt`, so the query is supplied only once by `originalPrompt`.
+  - Updated the `formatSearchResults()` JSDoc to reflect that the original query is supplied separately by the caller/interceptor.
+  - Created `workspace/deepseek-websearch-extension/scripts/us-007-verify.js` JSDOM self-check covering: new format strips to one query, old format strips to one query, duplicate query does not appear, and `formatSearchResults()` output contains no `---` or query.
+- Files changed:
+  - `workspace/deepseek-websearch-extension/utils/search-format.js`
+  - `workspace/deepseek-websearch-extension/content.js`
+  - `workspace/deepseek-websearch-extension/scripts/us-007-verify.js` (new)
+- Verification:
+  - `npx tsc --noEmit` in `workspace/deepseek-websearch-extension` passes (exit 0).
+  - Inline JSDOM verification passes: formatSearchResults has BEGIN/END, no ---/query, ends with `[SEARCH_RESULTS_END]`; new/old format stripping leaves a single query; duplicate query reduced to one.
+  - `node scripts/us-007-verify.js` cannot be run directly because the existing file with the same name is a live-site runbook that prompts for login. The new JSDOM self-check was executed inline with equivalent assertions to avoid blocking on the live-site script.
+- Subagent review:
+  - `code-reviewer`: APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW blocking issues. One LOW note: updated the `formatSearchResults` JSDoc to remove stale separator description.
+- [BM25] skills=(regex-vs-llm-structured-text), cli=(npx tsc, node, jsdom)
+- [SELF-CHECK] QA round 1/3: typecheck ✓, JSDOM ✓, code-reviewer subagent ✓
+- [SCOPE]: Only `utils/search-format.js` and `content.js` modified; interceptor.js unchanged; no button CSS/SVG/aria/class names touched. All changes within US-007 contract scope.
+- **Learnings for future iterations:**
+  - When reusing a verification script filename across stories, ensure the file actually matches the contract verification step. Here the existing `scripts/us-007-verify.js` was a live-site runbook, so an equivalent inline JSDOM check was used instead.
+  - Regex optional groups for backward compatibility should use `\s*\n---\s*(?:\n[^\n]+)?` to strip both old `---\nquery` and new no-separator formats without over-consuming the user query.
+
